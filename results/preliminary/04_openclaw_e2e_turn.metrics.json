@@ -1,0 +1,32 @@
+{
+ "note": "Обезличенные метрики сквозного хода OpenClaw (сырой файл в results/private, не публикуется)",
+ "durationMs": 283435,
+ "model": "qwen3.8-27b",
+ "contextTokens": 32768,
+ "promptTokens_total_over_calls": 28354,
+ "contextBudgetStatus": {
+  "estimatedPromptTokens": 17799,
+  "contextTokenBudget": 32768,
+  "reserveTokens": 8192,
+  "remainingPromptBudgetTokens": 6777,
+  "route": "fits"
+ },
+ "systemPrompt_chars": 36841,
+ "projectContext_chars": 11715,
+ "skills_prompt_chars": 6587,
+ "skills_count": 21,
+ "tool_schema_chars": 10023,
+ "tools_count": 13,
+ "toolSummary": {
+  "calls": 2,
+  "tools": [
+   "memory_search",
+   "dispatch_action"
+  ],
+  "failures": 2,
+  "unresolvedError": {
+   "toolName": "dispatch_action"
+  }
+ },
+ "stopReason": "stop"
+}

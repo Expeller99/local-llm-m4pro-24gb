@@ -1,0 +1,15 @@
+date: 2026-12-03 03:23 MSK
+chip: Apple M4 Pro, 14 CPU cores
+gpu: Total Number of Cores: 20
+gpu: Metal Support: Metal 4
+ram_gb: 24
+iogpu.wired_limit_mb: 0 (0 = macOS default)
+macos: 27.2.1 (26B131)
+lm_studio: 0.4.29+2
+llama.cpp backend: llama.cpp-mac-arm64-apple-metal-advsimd-2.84.0 (из пути запущенного llama-server)
+openclaw: OpenClaw 2026.11.5 (76cbb32)
+model: unsloth/Qwen3.8-27B-GGUF Qwen3.8-27B-UD-IQ4_XS.gguf (14,352,911,264 bytes, sha256 4b194b34ecec99fdfb74caef84445ccd01c987de87d96ae8ca50dc434b4b0a38)
+
+GPU cores: 20 (system_profiler SPDisplaysDataType)
+Power during all runs up to 2026-12-03 04:40: battery, Low Power Mode (pmset battery profile powermode 1); on battery since 01:57 per pmset -g log
+mmproj (vision encoder): not present in model folder, not loaded
