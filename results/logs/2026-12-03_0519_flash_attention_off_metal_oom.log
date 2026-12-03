@@ -1,0 +1,81 @@
+  },
+  "stats": {
+    "tokens_per_second": 6.842666567610922,
+    "time_to_first_token": 20.063819,
+    "generation_time": 21.086812,
+    "stop_reason": "maxPredictedTokensReached"
+  },
+  "model_info": {
+    "arch": "qwen35",
+    "quant": "IQ4_XS",
+    "format": "gguf",
+    "context_length": 32768
+  },
+  "runtime": {
+    "name": "llama.cpp-mac-arm64-apple-metal-advsimd",
+    "version": "2.84.0",
+    "supported_formats": [
+      "gguf"
+    ]
+  }
+}
+[2026-12-03 05:19:26][INFO][LMSAuthenticator][Client=d8854752-ac4d-4317-89a7-c44f1d30e643][Endpoint=listLoaded] Listing loaded models
+[2026-12-03 05:19:26][INFO][LMSAuthenticator][Client=d8854752-ac4d-4317-89a7-c44f1d30e643][Endpoint=unloadModel] Unloading model: qwen3.8-27b
+[2026-12-03 05:19:26][DEBUG] 1.57.723.027 I srv    operator(): operator(): cleaning up before exit...
+[2026-12-03 05:19:32][INFO][LMSAuthenticator][Client=d8854752-ac4d-4317-89a7-c44f1d30e643][Endpoint=loadModel] Loading model: qwen3.8-27b
+[2026-12-03 05:19:32][DEBUG][LMSAuthenticator][Client=d8854752-ac4d-4317-89a7-c44f1d30e643][Endpoint=loadModel] Found 1 model(s) for key: qwen3.8-27b
+[2026-12-03 05:19:32][DEBUG] 0.00.182.220 I srv  llama_server: initializing ...
+[2026-12-03 05:19:32][DEBUG] 0.00.182.974 I srv  init_listene: The UI is disabled
+0.00.182.975 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+[2026-12-03 05:19:32][DEBUG] 0.00.184.750 I srv    load_model: loading model '~/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ4_XS.gguf'
+[2026-12-03 05:19:32][DEBUG] 0.00.439.827 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 999999, abort
+[2026-12-03 05:19:34][DEBUG] 0.02.012.205 I cmn          init: llama threadpool init, n_threads = 10
+[2026-12-03 05:19:34][DEBUG] 0.02.379.174 I common_speculative_init_result: creating MTP draft context against the target model '~/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ4_XS.gguf'
+[2026-12-03 05:19:35][DEBUG] 0.02.873.774 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 32768, kv_unified = 'true'
+[2026-12-03 05:19:36][DEBUG] 0.03.797.525 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+[2026-12-03 05:19:36][DEBUG] 0.03.798.235 I srv  server_run_i: model loaded
+[2026-12-03 05:19:36][DEBUG] 0.03.799.970 I srv  server_on_li: listening on http://127.0.0.1:63319
+[2026-12-03 05:19:42][DEBUG] Received request: POST to /api/v0/chat/completions with body {
+  "model": "qwen3.8-27b",
+  "messages": [
+    {
+      "role": "user",
+      "content": "[run cepprmvyzebw] Составь краткий план урока экон... <Truncated in logs> ... с минутами, одно задание для класса. Без лишнего."
+    }
+  ],
+  "max_tokens": 300,
+  "temperature": 0.7,
+  "top_p": 0.8,
+  "top_k": 20,
+  "presence_penalty": 1.5,
+  "reasoning_effort": "none"
+}
+[2026-12-03 05:19:42][INFO][qwen3.8-27b] Running chat completion on conversation with 1 messages.
+[2026-12-03 05:19:42][DEBUG] 0.09.992.676 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+[2026-12-03 05:19:42][DEBUG] 0.09.994.561 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+[2026-12-03 05:19:42][INFO][qwen3.8-27b] Prompt processing progress: 0.0%
+[2026-12-03 05:19:44][DEBUG] 0.12.367.948 E ggml_metal_synchronize: error: command buffer 1 failed with status 5
+0.12.367.960 E error: Insufficient Memory (00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)
+[2026-12-03 05:19:44][INFO][qwen3.8-27b] Prompt processing progress: 93.8%
+[2026-12-03 05:19:45][DEBUG] 0.12.954.875 E ggml_metal_graph_compute: backend is in error state from a previous command buffer failure - recreate the backend to recover
+0.12.954.879 E graph_compute: ggml_backend_sched_graph_compute_async failed with error -1
+0.12.954.894 E process_ubatch: failed to compute graph, compute status: -1
+0.12.954.895 W decode: removing memory module entries for seq_id = 0, pos = [60, +inf)
+[2026-12-03 05:19:45][DEBUG] 0.12.955.361 E srv        decode: Compute error. off = 0, n_batch = 512, ret = -3
+0.12.955.828 E srv    send_error: task id = 0, error: Compute error.
+0.12.955.834 I slot      release: id  0 | task 0 | stop processing: n_tokens = 64, truncated = 0
+0.12.956.788 W srv          stop: cancel task, id_task = 0
+[2026-12-03 05:19:45][DEBUG] 0.12.957.934 E srv  update_slots: decode() failed: Compute error.
+[2026-12-03 05:19:45][ERROR][qwen3.8-27b] Error: Channel Error
+    at _0x98e0de.<computed> (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:1125:10858)
+    at async _0x3be485.<computed> (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:1125:1750)
+- Caused By: EngineProtocolStreamError: Engine protocol predict stream returned an error: {"code":500,"message":"Compute error.","type":"server_error"}
+    at _0x261eeb.OpenAiCompatChatCompletionsStreamMapper.extractStandardChatCompletionStreamUpdate (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:256:218331)
+    at _0x261eeb.OpenAiCompatChatCompletionsStreamMapper.processEvent (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:256:211658)
+    at onEvent (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:256:186653)
+    at _0x18ca06.<computed> (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:256:180064)
+    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    at async _0x513bd2.<computed>.streamPrediction (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:256:186330)
+    at async _0x4c8f0e.LlamaServerEngineProtocolDriver.streamPrediction (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:256:31760)
+    at async _0x4c8f0e.LlamaServerEngineProtocolDriver.predict (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:256:29348)
+    at async _0x316bd3.EngineProtocolClient.predict (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:252:68857)

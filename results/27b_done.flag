@@ -1,0 +1,3 @@
+27B finished: 2026-12-03T11:03:50
+Last 27B run: ctx_boundary_cli 56k/64k ended 11:00:13. Notebook executed on full 27B data: 66 cells, 20 charts, 0 errors.
+Excluded rows: results/load_audit.csv (silent reloads) + results/exclusions.jsonl (peer unload, first slots_test attempt).

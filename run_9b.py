@@ -14,7 +14,10 @@ Order mirrors run_all.sh + run_extra.sh:
   bench3  mtp_prefill*, mtp_tune*, prefix_reuse, kv_quant, batch, ctx, offload, sustained   (*MTP only)
   bench   decode, prefill, tools, thinking, mtp_off*
   bench2  memory
-  bench4  llamabench, determinism, gsm8k, mmlu, mmlu_ru, ifeval_ru, humaneval, niah
+  bench4  all blocks (llamabench ... parallel)
+  fa_off  flash attention on/off at 32k (OOMed on the 27B)
+  load_path  slots_test.py: CLI vs SDK load path
+  ctx_cli  ctx_boundary_cli.py 48,64,96,128: largest usable context with the CLI load
 At the end the default model (qwen3.8-27b, MTP on, ctx 32k) is loaded back.
 
 Run:  caffeinate -is uv run -q --with lmstudio python run_9b.py [--model qwen3.5-9b --model-bytes 5680522464]
@@ -23,8 +26,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import runpy
 import subprocess
 import time
+import types
 from pathlib import Path
 
 import bench
@@ -74,20 +79,20 @@ class Runner:
         bench.record = bench_record
         bench2.lms_load = bench3.lms_load = self.load_default
         bench3.lms_load_flags = self.load_flags
-        bench4.reload = bench.reload = lambda mtp: self.load_flags(*self.mtp_flag(mtp))
+        bench4.reload = bench.reload = lambda mtp, parallel=1: self.load_flags(*self.mtp_flag(mtp), parallel=parallel)
 
     def mtp_flag(self, on: bool) -> list[str]:
         if self.mtp is False:
             return []
         return ["--speculative-draft-mtp" if on else "--no-speculative-draft-mtp"]
 
-    def load_flags(self, *flags: str, ctx: int = 32768) -> float:
+    def load_flags(self, *flags: str, ctx: int = 32768, parallel: int = 1) -> float:
         lms("unload", "--all")
         t0 = time.time()
-        r = lms("load", self.model, "-c", str(ctx), "--gpu", "max", "--parallel", "1", *flags, "-y")
+        r = lms("load", self.model, "-c", str(ctx), "--gpu", "max", "--parallel", str(parallel), *flags, "-y")
         if r.returncode != 0 and flags:
             log(load_failed=list(flags), stderr=r.stderr[-400:], retry="no flags")
-            r = lms("load", self.model, "-c", str(ctx), "--gpu", "max", "--parallel", "1", "-y")
+            r = lms("load", self.model, "-c", str(ctx), "--gpu", "max", "--parallel", str(parallel), "-y")
         if r.returncode != 0:
             raise RuntimeError(f"cannot load {self.model}: {r.stderr[-400:]}")
         time.sleep(3)
@@ -120,7 +125,17 @@ class Runner:
         def run() -> None:
             for n in names:
                 log(block_start=f"{mod.__name__}.{n}")
-                mod.BLOCKS[n]()
+                try:
+                    mod.BLOCKS[n]()
+                    log(block_end=f"{mod.__name__}.{n}")
+                except bench2.Unsafe:
+                    raise
+                except Exception as e:  # e.g. Metal OOM in one load variant: log it, reload default, go on
+                    log(block_error=f"{mod.__name__}.{n}", error=repr(e)[:500])
+                    try:
+                        self.load_default()
+                    except Exception as e2:
+                        log(reload_error=repr(e2)[:300])
         return run
 
 
@@ -128,7 +143,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="qwen3.5-9b")
     ap.add_argument("--model-bytes", type=int, default=5_680_522_464)
-    ap.add_argument("--stages", default="bench2,bench3,bench,memory,bench4")
+    ap.add_argument("--stages", default="bench2,bench3,bench,memory,bench4,fa_off,load_path,ctx_cli")
+    ap.add_argument("--ctx-sizes", default="48,64,96,128", help="ctx_cli stage sizes in k tokens")
     a = ap.parse_args()
     out = HERE / "results" / a.model
     r = Runner(a.model, a.model_bytes, out)
@@ -164,6 +180,35 @@ def main() -> None:
             import random
             random.seed(42)
             r.stage("bench4", r.blocks(bench4, list(bench4.BLOCKS)))
+        if "fa_off" in stages:
+            # Extra point the 27B could not give (FA off at 32k ran its GPU out of memory): does the 9B fit,
+            # and what does FA cost/save? ABBA via sdk_variants; an OOM is logged as block_error, run goes on.
+            bench2.OUT = out / "bench2.jsonl"
+            fa = types.ModuleType("fa")
+            fa.BLOCKS = {"engine_fa_off": lambda: bench2.sdk_variants({
+                "FA_on_batch512": dict(context_length=32768, flash_attention=True, eval_batch_size=512),
+                "FA_off_batch512": dict(context_length=32768, flash_attention=False, eval_batch_size=512),
+            }, "engine_fa_off")}
+            r.stage("fa_off", r.blocks(fa, ["engine_fa_off"]))
+        if "load_path" in stages:
+            # slots_test.py: lms CLI (n_slots=1) vs SDK load (n_slots=4) at 32k, ABBA, warm-up row (FINDINGS #7).
+            # Runs after the patches above, so it uses this model, this output folder and the "model" field.
+            bench2.OUT = out / "bench2.jsonl"
+            r.stage("load_path", lambda: runpy.run_path(str(Path(__file__).resolve().parent / "slots_test.py"), run_name="slots_test"))
+        if "ctx_cli" in stages:
+            # ctx_boundary_cli.py: largest context that loads AND holds an 85%-full prompt via `lms load --parallel 1`.
+            # The 27B topped out at 48k; the 9B is tried well beyond that.
+            bench2.OUT = out / "bench2.jsonl"
+
+            def ctx_cli() -> None:
+                import sys
+                saved = sys.argv
+                sys.argv = ["ctx_boundary_cli.py", a.ctx_sizes]
+                try:
+                    runpy.run_path(str(Path(__file__).resolve().parent / "ctx_boundary_cli.py"), run_name="ctx_cli")
+                finally:
+                    sys.argv = saved
+            r.stage("ctx_cli", ctx_cli)
     except bench2.Unsafe as e:
         log(stopped=str(e))
     finally:

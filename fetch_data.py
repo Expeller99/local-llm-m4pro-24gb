@@ -19,11 +19,13 @@ API = "https://datasets-server.huggingface.co/rows"
 def get(url: str) -> dict:
     for attempt in range(6):
         try:
-            with urllib.request.urlopen(url, timeout=60) as r:
+            with urllib.request.urlopen(url, timeout=120) as r:
                 return json.loads(r.read())
         except urllib.error.HTTPError as e:
-            if e.code != 429:
+            if e.code not in (429, 500, 502, 503):
                 raise
+            time.sleep(10 * (attempt + 1))
+        except (TimeoutError, urllib.error.URLError):
             time.sleep(10 * (attempt + 1))
     raise RuntimeError("rate limited: " + url)
 
@@ -95,5 +97,31 @@ if __name__ == "__main__":
                     "answer": "ABCD".index(r["answer"])} for r in random.Random(42).sample(got, 50)]
             time.sleep(2)
         save("mmlu_ru", ru)
+    if not have("mmlu_pro"):
+        # MMLU-Pro (TIGER-Lab, MIT): 10 options; the only knowledge benchmark on the official Qwen3.5-9B card
+        # that we can also run. 50 per category, all rows of the category via /filter.
+        pro = []
+        for cat in ("economics", "math", "computer science"):
+            got, off = [], 0
+            while True:
+                q = urllib.parse.urlencode({"dataset": "TIGER-Lab/MMLU-Pro", "config": "default", "split": "test",
+                                            "where": f"\"category\"='{cat}'", "offset": off, "length": 100})
+                page = get("https://datasets-server.huggingface.co/filter?" + q)["rows"]
+                got += [x["row"] for x in page]
+                off += 100
+                if len(page) < 100:
+                    break
+                time.sleep(1.5)
+            pro += random.Random(42).sample(got, 50)
+            time.sleep(2)
+        save("mmlu_pro", pro)
+    if not have("mgsm"):
+        # MGSM (juletxara/mgsm, CC BY-SA 4.0): the first 250 GSM8K test problems translated by humans. English and
+        # Russian versions of the SAME problems -> a paired language comparison (McNemar), unlike MMLU vs Global-MMLU.
+        en, ru = rows("juletxara/mgsm", "en", "test", 250), rows("juletxara/mgsm", "ru", "test", 250)
+        assert len(en) == len(ru) == 250 and all(a["answer_number"] == b["answer_number"] for a, b in zip(en, ru))
+        idx = sorted(random.Random(42).sample(range(250), 150))
+        save("mgsm", [{"id": i, "question_en": en[i]["question"], "question_ru": ru[i]["question"],
+                       "answer": en[i]["answer_number"]} for i in idx])
     if not have("humaneval"):
         save("humaneval", sample("openai/openai_humaneval", "openai_humaneval", "test", 60))

@@ -27,19 +27,24 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 import bench2
-from bench2 import LESSON, NON_THINKING, THINKING, Unsafe, call, chat, filler, mem, nonce
+from bench2 import LESSON, NON_THINKING, THINKING, TODAY, TOOLS, TRANSCRIPT, Unsafe, call, chat, filler, mem, nonce
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "data"
 bench2.OUT = HERE / "results" / "bench4.jsonl"
 
 
+_LOCK = threading.Lock()
+
+
 def rec(block: str, meta: dict, data: dict, probe: dict, extra: dict | None = None) -> dict:
-    return bench2.record(block, {"model": bench2.MODEL, **meta}, data, probe, extra)
+    with _LOCK:  # the parallel block records from two threads
+        return bench2.record(block, {"model": bench2.MODEL, **meta}, data, probe, extra)
 
 
 def text_of(data: dict) -> str:
@@ -51,9 +56,9 @@ def load_set(name: str) -> list[dict]:
     return [json.loads(l) for l in f.read_text().splitlines() if l.strip()] if f.exists() else []
 
 
-def reload(mtp: bool) -> None:
+def reload(mtp: bool, parallel: int = 1) -> None:
     subprocess.run([str(bench2.LMS), "unload", "--all"], capture_output=True)
-    subprocess.run([str(bench2.LMS), "load", bench2.MODEL, "-c", "32768", "--gpu", "max", "--parallel", "1",
+    subprocess.run([str(bench2.LMS), "load", bench2.MODEL, "-c", "32768", "--gpu", "max", "--parallel", str(parallel),
                     "--speculative-draft-mtp" if mtp else "--no-speculative-draft-mtp", "-y"], capture_output=True)
     time.sleep(3)
 
@@ -115,7 +120,9 @@ def b_gsm8k() -> None:
                 {"gold": gold, "pred": pred, "auto_ok": same_number(pred, gold)})
 
 
-LETTER = {"A": "A", "B": "B", "C": "C", "D": "D", "А": "A", "В": "B", "С": "C", "Д": "D", "Б": "B"}
+# Latin letters as asked. Cyrillic: А/В/С are look-alikes of A/B/C; Б and Г can only be ordinal (2nd, 4th).
+# В is ambiguous (look-alike of B vs ordinal 3rd = C): mapped to B and flagged, the raw letter is stored.
+LETTER = {"A": "A", "B": "B", "C": "C", "D": "D", "А": "A", "В": "B", "С": "C", "Б": "B", "Г": "D"}
 
 
 def b_mmlu(name: str = "mmlu") -> None:
@@ -127,10 +134,12 @@ def b_mmlu(name: str = "mmlu") -> None:
         data, p = call(chat(f"{q['question']}\n\n{opts}\n\n{tail}", max_tokens=5))
         t = text_of(data).strip()
         # a standalone letter only: "Answer: C" must give C, not the A of "Answer"
-        m = re.search(r"(?<![A-Za-zА-Яа-яЁё])([ABCDАВСДБ])(?![A-Za-zА-Яа-яЁё])", t)
-        pred = LETTER.get(m.group(1)) if m else None
+        m = re.search(r"(?<![A-Za-zА-Яа-яЁё])([ABCDАВСБГ])(?![A-Za-zА-Яа-яЁё])", t)
+        raw = m.group(1) if m else None
+        pred = LETTER.get(raw) if raw else None
         rec(name, {"q": j, "subject": q["subject"]}, data, p,
-            {"gold": "ABCD"[q["answer"]], "pred": pred, "auto_ok": pred == "ABCD"[q["answer"]]})
+            {"gold": "ABCD"[q["answer"]], "pred": pred, "raw_letter": raw,
+             "cyrillic_letter": bool(raw and raw not in "ABCD"), "auto_ok": pred == "ABCD"[q["answer"]]})
 
 
 def b_mmlu_ru() -> None:
@@ -227,8 +236,125 @@ def b_niah() -> None:
         rec("niah", {"target_tokens": n_tok, "depth": depth}, data, p, {"auto_ok": "7319" in text_of(data)})
 
 
+# ----------------------------------------------------------------------------- added after peer review
+LETTERS10 = "ABCDEFGHIJ"
+
+
+def b_mmlu_pro() -> None:
+    """MMLU-Pro (10 options). Thinking off on all 150; thinking on for the first 30 (official scores use thinking)."""
+    qs = load_set("mmlu_pro")
+    pat = r"(?<![A-Za-z])([A-J])(?![A-Za-z])"
+    for mode_name, mode, cap, items in (("off", NON_THINKING, 8, qs), ("on", THINKING, 4000, qs[:30])):
+        for j, q in enumerate(items):
+            opts = "\n".join(f"{LETTERS10[k]}. {o}" for k, o in enumerate(q["options"]))
+            tail = ("Answer with a single letter and nothing else." if mode_name == "off"
+                    else "Think it through, then end with a line 'Answer: <letter>'.")
+            data, p = call(chat(f"{q['question']}\n\n{opts}\n\n{tail}", mode=mode, max_tokens=cap))
+            t = text_of(data)
+            m = re.search(r"Answer\s*[:：]\s*\**\s*([A-J])\b", t) or re.search(pat, t.strip())
+            pred = m.group(1) if m else None
+            rec("mmlu_pro", {"q": j, "subject": q["category"], "thinking": mode_name}, data, p,
+                {"gold": q["answer"], "pred": pred, "auto_ok": pred == q["answer"]})
+
+
+SYS_TOOLS = TODAY + "Ты ассистент. Используй инструменты, когда это нужно."
+# (user prompt, tool result to send back, check on the follow-up turn, kind)
+MULTI = [
+    ("Поставь задачу: распечатать тесты к пятнице.", {"id": 42, "status": "created"},
+     lambda d, calls: not calls and bool(text_of(d).strip()), "final_after_result"),
+    ("Что я говорил про любимый формат конспектов? Посмотри в памяти.",
+     {"results": ["Любимый формат конспектов: таблица и три примера из жизни"]},
+     lambda d, calls: not calls and "таблиц" in text_of(d).lower(), "uses_result"),
+    ("Сколько будет 17.5% от 2340?", {"value": 409.5},
+     lambda d, calls: not calls and bool(re.search(r"409[.,]5", text_of(d))), "uses_result"),
+    ("Найди в памяти, как зовут моего научного руководителя.", {"results": []},
+     lambda d, calls: len(calls) <= 1 and (not calls or calls[0]["function"]["name"] != "denai_create_task"), "empty_result_no_loop"),
+    ("Поставь задачу сдать отчёт к понедельнику.", {"error": "invalid 'due': use ISO date YYYY-MM-DD"},
+     lambda d, calls: bool(calls) and bool(re.search(r"2026-12-07", calls[0]["function"]["arguments"])), "fixes_after_error"),
+    ("Добавь в календарь созвон в субботу в 18:30.", {"error": "invalid 'start': use ISO 8601 like 2026-12-05T18:30"},
+     lambda d, calls: bool(calls) and "2026-12-05T18:30" in calls[0]["function"]["arguments"], "fixes_after_error"),
+]
+
+
+def b_tools_multiturn() -> None:
+    """Second turn of tool use: does the model use the result, stop calling, and repair arguments after an error?"""
+    for r in range(3):
+        for j, (prompt, result, check, kind) in enumerate(MULTI):
+            msgs = [{"role": "system", "content": SYS_TOOLS}, {"role": "user", "content": nonce() + prompt}]
+            body = {"model": bench2.MODEL, "messages": msgs, "max_tokens": 400, "tools": TOOLS, **NON_THINKING}
+            d1, p1 = call(body)
+            first = d1["choices"][0]["message"].get("tool_calls") or []
+            if not first:
+                rec("tools_multiturn", {"case": j, "round": r, "kind": kind, "turn": 1}, d1, p1,
+                    {"auto_ok": False, "note": "no first tool call"})
+                continue
+            tc = first[0]
+            msgs += [{"role": "assistant", "content": "", "tool_calls": [tc]},
+                     {"role": "tool", "tool_call_id": tc.get("id", "call_0"), "content": json.dumps(result, ensure_ascii=False)}]
+            d2, p2 = call({**body, "messages": msgs})
+            calls = d2["choices"][0]["message"].get("tool_calls") or []
+            try:
+                ok = bool(check(d2, calls))
+            except Exception:
+                ok = False
+            rec("tools_multiturn", {"case": j, "round": r, "kind": kind, "turn": 2}, d2, p2,
+                {"auto_ok": ok, "first_call": tc["function"], "second_calls": [c["function"] for c in calls]})
+
+
+TASKS_SCHEMA = {"type": "object", "properties": {"tasks": {"type": "array", "items": {
+    "type": "object", "properties": {"task": {"type": "string"}, "owner": {"type": "string"}, "due": {"type": "string"}},
+    "required": ["task", "owner", "due"]}}}, "required": ["tasks"]}
+
+
+def b_structured() -> None:
+    """Task extraction: JSON-schema constrained output vs free text asking for JSON (alternating, 8 each)."""
+    prompt = "Из расшифровки выпиши все задачи: task, owner, due. Только JSON.\n\n" + TRANSCRIPT
+    for i in range(16):
+        constrained = i % 2 == 0
+        body = chat(prompt, max_tokens=700)
+        if constrained:
+            body["response_format"] = {"type": "json_schema",
+                                       "json_schema": {"name": "tasks", "strict": True, "schema": TASKS_SCHEMA}}
+        data, p = call(body)
+        t = text_of(data)
+        m = re.search(r"[\[{].*[\]}]", t, re.S)
+        try:
+            obj = json.loads(m.group(0)) if m else None
+        except Exception:
+            obj = None
+        arr = obj.get("tasks") if isinstance(obj, dict) else obj
+        ok = isinstance(arr, list) and 4 <= len(arr) <= 6 and all(isinstance(x, dict) and "task" in x for x in arr)
+        rec("structured", {"i": i, "mode": "json_schema" if constrained else "free_text"}, data, p,
+            {"auto_ok": ok, "valid_json": obj is not None, "n_tasks": len(arr) if isinstance(arr, list) else None})
+
+
+def b_parallel() -> None:
+    """--parallel 2 (e.g. Telegram + cron): per-request speed and total throughput, vs single requests on the same load."""
+    reload(True, parallel=2)
+    call(chat("Привет", max_tokens=8))
+    for i in range(3):
+        data, p = call(chat(LESSON, max_tokens=300))
+        rec("parallel", {"mode": "single", "i": i}, data, p)
+    for i in range(3):
+        out: list = []
+        t0 = time.time()
+        ths = [threading.Thread(target=lambda k=k: out.append((k, *call(chat(LESSON, max_tokens=300))))) for k in range(2)]
+        for th in ths:
+            th.start()
+        for th in ths:
+            th.join()
+        wall = time.time() - t0
+        tokens = sum(d["usage"]["completion_tokens"] for _, d, _ in out)
+        for k, d, p in out:
+            rec("parallel", {"mode": "pair", "i": i, "slot": k}, d, p,
+                {"pair_wall_s": round(wall, 2), "pair_tokens": tokens, "pair_throughput_tps": round(tokens / wall, 2)})
+    reload(True)
+
+
 BLOCKS = {"llamabench": b_llamabench, "determinism": b_determinism, "gsm8k": b_gsm8k, "mmlu": b_mmlu,
-          "mmlu_ru": b_mmlu_ru, "ifeval_ru": b_ifeval_ru, "humaneval": b_humaneval, "niah": b_niah}
+          "mmlu_ru": b_mmlu_ru, "ifeval_ru": b_ifeval_ru, "humaneval": b_humaneval, "niah": b_niah,
+          "mmlu_pro": b_mmlu_pro, "tools_multiturn": b_tools_multiturn, "structured": b_structured,
+          "parallel": b_parallel}
 
 
 def main() -> None:
@@ -245,7 +371,13 @@ def main() -> None:
         reload(True)
         for n in names:
             print(json.dumps({"block_start": n, "at": time.strftime("%H:%M:%S")}), flush=True)
-            BLOCKS[n]()
+            try:
+                BLOCKS[n]()
+            except Unsafe:
+                raise
+            except Exception as e:  # one failing block must not cancel the rest of the run
+                print(json.dumps({"block_error": n, "error": f"{type(e).__name__}: {str(e)[:300]}"}), flush=True)
+                reload(True)
     except Unsafe as e:
         print(json.dumps({"stopped": str(e)}), flush=True)
     finally:

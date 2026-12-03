@@ -11,9 +11,9 @@
    "n": 5
   },
   "Plugged in · High Power": {
-   "mean": 25.1,
-   "ci95": 2.7,
-   "n": 15
+   "mean": 24.1,
+   "ci95": 0.3,
+   "n": 852
   }
  },
  "Prompt processing, tokens/s": {
@@ -28,9 +28,9 @@
    "n": 3
   },
   "Plugged in · High Power": {
-   "mean": 114.1,
-   "ci95": 1.5,
-   "n": 7
+   "mean": 115.2,
+   "ci95": 0.8,
+   "n": 154
   }
  }
 }

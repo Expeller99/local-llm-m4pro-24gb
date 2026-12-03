@@ -115,9 +115,14 @@ def b_offload() -> None:
 
 def b_ctx() -> None:
     """Context length 4k and 64k (8k/16k/32k are in bench2 'memory'): footprint, swap, speed."""
+    # 64k ran the GPU out of memory on the first request (FINDINGS.md #3); 48k and 64k with a q8 KV cache
+    # locate the limit. A failing variant is recorded as an error row (sdk_variants) and the block goes on.
     sdk_variants({
         "ctx4k": dict(context_length=4096),
+        "ctx48k": dict(context_length=49152),
         "ctx64k": dict(context_length=65536),
+        "ctx64k_kvq8": dict(context_length=65536, llama_k_cache_quantization_type="q8_0",
+                            llama_v_cache_quantization_type="q8_0"),
     }, "ctx")
 
 
@@ -135,7 +140,13 @@ def main() -> None:
     try:
         for n in names:
             print(json.dumps({"block_start": n, "at": time.strftime("%H:%M:%S")}), flush=True)
-            BLOCKS[n]()
+            try:
+                BLOCKS[n]()
+            except Unsafe:
+                raise
+            except Exception as e:  # one failing block must not cancel the rest of the run
+                print(json.dumps({"block_error": n, "error": f"{type(e).__name__}: {str(e)[:300]}"}), flush=True)
+                lms_load()
     except Unsafe as e:
         print(json.dumps({"stopped": str(e)}), flush=True)
     finally:

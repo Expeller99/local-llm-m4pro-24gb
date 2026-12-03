@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Hero charts for the README: speed of the same model under different power settings.
+"""README charts: (1) hero: speed of the same model under different power settings;
+(2) model comparison: Qwen3.8-27B vs Qwen3.5-9B (speed, energy, accuracy on the same questions).
 
 Reads every results/**.jsonl row of the default model (rows without "model" are qwen3.8-27b),
 drops rows that overlap known background load (results/download_log.jsonl,
 results/interference_log.jsonl), and draws decode and prefill speed per power condition,
 in a light and a dark version for GitHub's <picture> tag.
 
-Run:  uv run --with matplotlib python make_readme_charts.py
+Run:  uv run --with matplotlib --with pandas --with scipy python make_readme_charts.py
 """
 from __future__ import annotations
 
@@ -130,5 +131,110 @@ def main() -> None:
     print(json.dumps(summary, ensure_ascii=False, indent=1))
 
 
+# ----------------------------------------------------------------------------- 27B vs 9B
+SETS = [("gsm8k", "thinking off", "GSM8K"), ("gsm8k", "thinking on", "GSM8K · thinking"), ("mmlu", "", "MMLU"),
+        ("mmlu_ru", "", "MMLU (Russian)"), ("mmlu_pro", "thinking off", "MMLU-Pro"),
+        ("mmlu_pro", "thinking on", "MMLU-Pro · thinking"), ("humaneval", "", "HumanEval"),
+        ("ifeval_ru", "", "IFEval-style (Russian)"), ("tools_multiturn", "", "Multi-turn tool calls")]
+KEYS = ["q", "case", "round", "i", "turn", "kind", "depth", "target_tokens", "mode", "task", "test", "thinking", "expected"]
+M27, M9 = "qwen3.8-27b", "qwen3.5-9b"
+
+
+def compare_data() -> dict:
+    """Same filters as notebook section 16: plugged in + High Power, no interference, load verified by audit_loads.py."""
+    import numpy as np
+    from scipy import stats
+    import nb_helpers as h
+    d = h.load_all(with_9b=True)
+    d = d[d.load_valid.astype(bool) & ~d.interfered & d.power_condition.eq("ac_highpower")].copy()
+    # Speed and energy: bench5 "power" block, 600-token answers / 8k-token prompts, all three configs in one session.
+    pw = d[d.block.eq("power")].copy()
+    pw["cfg"] = np.where(pw.model.eq(M9), "9B", np.where(pw.mtp.eq("on"), "27B MTP", "27B"))
+    per = np.where(pw.kind.eq("prefill"), pw.prompt_tokens, pw.completion_tokens)
+    pw["j_tok"] = pw.sys_w * pw.wall_s / per
+    out = {"decode_tps": {}, "prefill_tps": {}, "decode_j_tok": {}}
+    for cfg in ("27B MTP", "27B", "9B"):
+        g = pw[pw.cfg.eq(cfg)]
+        out["decode_tps"][cfg] = ci(list(g[g.kind.eq("decode")].decode_tps))
+        out["prefill_tps"][cfg] = ci(list(g[g.kind.eq("prefill")].prefill_tps))
+        out["decode_j_tok"][cfg] = ci(list(g[g.kind.eq("decode")].j_tok))
+    # Accuracy: pairs of the same question answered by both models; truncated answers count as wrong.
+    qq = d[d.auto_ok.notna()].copy()
+    qq["setting"] = np.where(qq.block.isin(["gsm8k", "mmlu_pro"]), "thinking " + qq.thinking.fillna("off").astype(str), "")
+    qq["key"] = qq[[k for k in KEYS if k in qq]].astype(str).agg("|".join, axis=1)
+    acc = []
+    for blk, st, label in SETS:
+        g = qq[qq.block.eq(blk) & qq.setting.eq(st)]
+        p = g.pivot_table(index="key", columns="model", values="auto_ok", aggfunc="first").dropna()
+        b = int(((p[M27] == 1) & (p[M9] == 0)).sum()); c = int(((p[M27] == 0) & (p[M9] == 1)).sum())
+        acc.append({"set": label, "n": len(p), "27B": float(p[M27].mean()), "9B": float(p[M9].mean()),
+                    "p_mcnemar": float(stats.binomtest(min(b, c), b + c, 0.5).pvalue) if b + c else 1.0})
+    out["accuracy"] = acc
+    return out
+
+
+def compare_chart() -> None:
+    data = compare_data()
+    c27, c9 = "#257de0", "#00b894"  # blue/aqua: validated pair (notebook palette, CVD ΔE ≥ 10)
+    for theme, k in THEMES.items():
+        c27t = k["bar"]
+        fig = plt.figure(figsize=(11, 7.4), facecolor=k["surf"])
+        gs = fig.add_gridspec(2, 3, height_ratios=[1, 1.9], hspace=0.55, wspace=0.55)
+        cfgs = [("27B MTP", "27B · MTP on", c27t, None), ("27B", "27B · MTP off", c27t, "////"), ("9B", "9B", c9, None)]
+        for col, (key, title, fmt) in enumerate((("decode_tps", "Generation, tokens/s", "{:.1f}"),
+                                                 ("prefill_tps", "Prompt processing, tokens/s", "{:.0f}"),
+                                                 ("decode_j_tok", "Energy per generated token, J", "{:.1f}"))):
+            ax = fig.add_subplot(gs[0, col], facecolor=k["surf"])
+            y = list(range(len(cfgs)))[::-1]
+            vals = [data[key][c] for c, *_ in cfgs]
+            for yi, (m, hw), (_, lab, color, hatch) in zip(y, vals, cfgs):
+                ax.barh(yi, m, height=0.5, color=k["surf"] if hatch else color, edgecolor=color, hatch=hatch,
+                        linewidth=1.2, zorder=2)
+                ax.errorbar(m, yi, xerr=hw, fmt="none", ecolor=k["ink2"], elinewidth=1.1, capsize=2.5, zorder=3)
+            top = max(m + hw for m, hw in vals)
+            for yi, (m, hw) in zip(y, vals):
+                ax.text(m + hw + top * 0.03, yi, fmt.format(m), va="center", color=k["ink"], fontsize=10)
+            ax.set_yticks(y, [lab for _, lab, *_ in cfgs], color=k["ink"], fontsize=10)
+            ax.set_xlim(0, top * 1.3)
+            ax.set_title(title, loc="left", color=k["ink"], fontsize=11, fontweight="bold")
+            ax.tick_params(axis="x", colors=k["ink2"], labelsize=8.5); ax.tick_params(axis="y", length=0)
+            ax.grid(axis="x", color=k["grid"], linewidth=0.8); ax.set_axisbelow(True)
+            for sp in ax.spines.values():
+                sp.set_visible(False)
+        ax = fig.add_subplot(gs[1, :], facecolor=k["surf"])
+        acc = data["accuracy"]
+        y = list(range(len(acc)))[::-1]
+        for yi, a in zip(y, acc):
+            ax.plot([a["9B"], a["27B"]], [yi, yi], color=k["grid"], linewidth=3, zorder=1, solid_capstyle="round")
+            ax.scatter([a["27B"]], [yi], s=70, color=c27t, edgecolor=k["surf"], linewidth=1.5, zorder=3,
+                       label="Qwen3.8-27B" if yi == y[0] else None)
+            ax.scatter([a["9B"]], [yi], s=70, color=c9, edgecolor=k["surf"], linewidth=1.5, zorder=3,
+                       label="Qwen3.5-9B" if yi == y[0] else None)
+            ax.annotate(f"{a['27B']:.0%} vs {a['9B']:.0%}   n={a['n']}", xy=(1, yi), xycoords=("axes fraction", "data"),
+                        xytext=(10, 0), textcoords="offset points", va="center", fontsize=9.5, color=k["ink"])
+        ax.set_yticks(y, [a["set"] for a in acc], color=k["ink"], fontsize=10)
+        ax.set_xlim(0.3, 1.02)
+        ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.0%}"))
+        ax.set_title("Accuracy on the same questions (truncated answers count as wrong)", loc="left",
+                     color=k["ink"], fontsize=11, fontweight="bold")
+        ax.tick_params(axis="x", colors=k["ink2"], labelsize=8.5); ax.tick_params(axis="y", length=0)
+        ax.grid(axis="x", color=k["grid"], linewidth=0.8); ax.set_axisbelow(True)
+        for sp in ax.spines.values():
+            sp.set_visible(False)
+        leg = ax.legend(loc="lower left", frameon=False, fontsize=10, ncol=2, bbox_to_anchor=(0, 1.06))
+        for t in leg.get_texts():
+            t.set_color(k["ink"])
+        fig.suptitle("Qwen3.8-27B vs Qwen3.5-9B on a 24 GB M4 Pro", x=0.01, ha="left", color=k["ink"],
+                     fontsize=14, fontweight="bold")
+        fig.text(0.01, 0.925, "Top: 600-token answers and 8k-token prompts, same session, plugged in, n=3 each, mean with 95% CI · "
+                 "energy = whole Mac (macmon system watts)", color=k["ink2"], fontsize=9.5)
+        fig.subplots_adjust(left=0.16, right=0.86, top=0.85, bottom=0.06)
+        fig.savefig(OUT / f"models_{theme}.png", dpi=160, facecolor=k["surf"])
+        plt.close(fig)
+    (OUT / "models.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    print(json.dumps(data, ensure_ascii=False, indent=1))
+
+
 if __name__ == "__main__":
     main()
+    compare_chart()

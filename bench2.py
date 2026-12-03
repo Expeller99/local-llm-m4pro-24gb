@@ -400,17 +400,41 @@ def sdk_variants(variants: dict, block: str) -> None:
             t0 = time.time()
             cfg = dict(variants[name])
             ratio = cfg.pop("gpu_ratio", 1.0)
-            client.llm.load_new_instance(MODEL, config=LlmLoadModelConfig(gpu={"ratio": ratio}, **cfg))
-            load_s = round(time.time() - t0, 1)
-            time.sleep(5)
-            print(json.dumps({"variant": name, "round": rnd, "load_s": load_s, **footprint(), **mem()}), flush=True)
-            meta = {"variant": name, "round": rnd, "position": pos, "load_s": load_s}
-            for i in range(3):
-                data, p = call(chat(LESSON, max_tokens=300))
-                record(block, {**meta, "kind": "decode", "i": i}, data, p)
-            for i in range(2):
-                data, p = call(chat("Одним словом: о чём текст?", sys_prompt=nonce() + filler(2048), max_tokens=8))
-                record(block, {**meta, "kind": "prefill", "i": i}, data, p)
+            meta = {"variant": name, "round": rnd, "position": pos}
+            try:
+                client.llm.load_new_instance(MODEL, config=LlmLoadModelConfig(gpu={"ratio": ratio}, **cfg))
+                meta["load_s"] = round(time.time() - t0, 1)
+                time.sleep(5)
+                print(json.dumps({**meta, **footprint(), **mem()}), flush=True)
+                want = cfg.get("context_length")
+
+                def served() -> int | None:
+                    # After a GPU out-of-memory LM Studio silently respawns the model at its default context (8192);
+                    # the request then succeeds but measures a different configuration. Check after every request.
+                    ctxs = [m.get_context_length() for m in client.llm.list_loaded()]
+                    got = ctxs[0] if len(ctxs) == 1 else None
+                    if want and got != want:
+                        raise RuntimeError(f"served context {ctxs} != requested {want} (silent reload)")
+                    return got
+
+                meta["served_ctx"] = served()
+                for i in range(3):
+                    data, p = call(chat(LESSON, max_tokens=300))
+                    served()
+                    record(block, {**meta, "kind": "decode", "i": i}, data, p)
+                for i in range(2):
+                    data, p = call(chat("Одним словом: о чём текст?", sys_prompt=nonce() + filler(2048), max_tokens=8))
+                    served()
+                    record(block, {**meta, "kind": "prefill", "i": i}, data, p)
+            except Unsafe:
+                raise
+            except Exception as e:  # e.g. Metal out of memory -> HTTP 400/500; record it and go on
+                err = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "block": block, **meta, "kind": "error",
+                       "error": f"{type(e).__name__}: {str(e)[:300]}", **mem(), **footprint()}
+                with OUT.open("a") as f:
+                    f.write(json.dumps(err, ensure_ascii=False) + "\n")
+                print(json.dumps(err, ensure_ascii=False), flush=True)
+                time.sleep(5)
         for m in client.llm.list_loaded():
             m.unload()
 
@@ -426,9 +450,10 @@ def b_memory() -> None:
 
 
 def b_engine() -> None:
+    # Flash attention OFF is not in this list on purpose: at ctx 32k it ran the GPU out of memory on 24 GB
+    # (kIOGPUCommandBufferCallbackErrorOutOfMemory, LM Studio log 2026-12-03 05:19:44). See FINDINGS.md.
     sdk_variants({
         "FA_on_batch512": dict(context_length=32768, flash_attention=True, eval_batch_size=512),
-        "FA_off_batch512": dict(context_length=32768, flash_attention=False, eval_batch_size=512),
         "FA_on_batch2048": dict(context_length=32768, flash_attention=True, eval_batch_size=2048),
     }, "engine")
 
@@ -449,7 +474,13 @@ def main() -> None:
         lms_load()
         for n in names:
             print(json.dumps({"block_start": n, "at": time.strftime("%H:%M:%S")}), flush=True)
-            BLOCKS[n]()
+            try:
+                BLOCKS[n]()
+            except Unsafe:
+                raise
+            except Exception as e:  # one failing block must not cancel the rest of the run
+                print(json.dumps({"block_error": n, "error": f"{type(e).__name__}: {str(e)[:300]}"}), flush=True)
+                lms_load()
     except Unsafe as e:
         print(json.dumps({"stopped": str(e)}), flush=True)
     finally:

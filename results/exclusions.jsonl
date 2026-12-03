@@ -1,0 +1,2 @@
+{"block": "load_path", "from": "2026-12-03T10:14:00", "to": "2026-12-03T10:16:00", "reason": "model unloaded by the peer session's dry run at 10:14:48; requests served by an 8192-context respawn"}
+{"block": "load_path", "from": "2026-12-03T10:16:00", "to": "2026-12-03T10:22:00", "reason": "first slots_test attempt: SDK load used the default gpu ratio 0.92 instead of 1.0, so CLI vs SDK differed in more than slots"}

@@ -1,0 +1,71 @@
+    "version": "2.84.0",
+    "supported_formats": [
+      "gguf"
+    ]
+  }
+}
+[2026-12-03 06:02:39][INFO][LMSAuthenticator][Client=0de9ab9e-539b-4e78-960f-5ccc5f3727d0][Endpoint=listLoaded] Listing loaded models
+[2026-12-03 06:02:39][INFO][LMSAuthenticator][Client=0de9ab9e-539b-4e78-960f-5ccc5f3727d0][Endpoint=unloadModel] Unloading model: qwen3.8-27b
+[2026-12-03 06:02:39][DEBUG] 1.32.331.399 I srv    operator(): operator(): cleaning up before exit...
+[2026-12-03 06:02:44][INFO][LMSAuthenticator][Client=0de9ab9e-539b-4e78-960f-5ccc5f3727d0][Endpoint=loadModel] Loading model: qwen3.8-27b
+[2026-12-03 06:02:44][DEBUG][LMSAuthenticator][Client=0de9ab9e-539b-4e78-960f-5ccc5f3727d0][Endpoint=loadModel] Found 1 model(s) for key: qwen3.8-27b
+[2026-12-03 06:02:44][DEBUG] 0.00.058.612 I srv  llama_server: initializing ...
+[2026-12-03 06:02:44][DEBUG] 0.00.058.686 I srv  init_listene: The UI is disabled
+0.00.058.687 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+[2026-12-03 06:02:44][DEBUG] 0.00.060.378 I srv    load_model: loading model '~/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ4_XS.gguf'
+[2026-12-03 06:02:45][DEBUG] 0.00.321.250 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 999999, abort
+[2026-12-03 06:02:47][DEBUG] 0.02.867.175 I cmn          init: llama threadpool init, n_threads = 10
+[2026-12-03 06:02:49][DEBUG] 0.04.755.458 E ggml_metal_synchronize: error: command buffer 0 failed with status 5
+0.04.755.463 E error: Insufficient Memory (00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)
+[2026-12-03 06:02:49][DEBUG] 0.04.756.974 I common_speculative_init_result: creating MTP draft context against the target model '~/.lmstudio/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ4_XS.gguf'
+[2026-12-03 06:02:49][DEBUG] 0.04.874.192 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 65536, kv_unified = 'true'
+[2026-12-03 06:02:49][DEBUG] 0.05.009.517 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.05.009.548 I srv  server_run_i: model loaded
+[2026-12-03 06:02:49][DEBUG] 0.05.010.052 I srv  server_on_li: listening on http://127.0.0.1:61819
+[2026-12-03 06:02:55][DEBUG] Received request: POST to /api/v0/chat/completions with body {
+  "model": "qwen3.8-27b",
+  "messages": [
+    {
+      "role": "user",
+      "content": "[run fxjnbqrivvub] Составь краткий план урока экон... <Truncated in logs> ... с минутами, одно задание для класса. Без лишнего."
+    }
+  ],
+  "max_tokens": 300,
+  "temperature": 0.7,
+  "top_p": 0.8,
+  "top_k": 20,
+  "presence_penalty": 1.5,
+  "reasoning_effort": "none"
+}
+[2026-12-03 06:02:55][INFO][qwen3.8-27b] Running chat completion on conversation with 1 messages.
+[2026-12-03 06:02:55][DEBUG] 0.10.914.355 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+[2026-12-03 06:02:55][DEBUG] 0.10.915.641 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+[2026-12-03 06:02:55][INFO][qwen3.8-27b] Prompt processing progress: 0.0%
+[2026-12-03 06:02:56][DEBUG] 0.11.930.539 E ggml_metal_graph_compute: backend is in error state from a previous command buffer failure - recreate the backend to recover
+0.11.930.543 E graph_compute: ggml_backend_sched_graph_compute_async failed with error -1
+0.11.930.544 E process_ubatch: failed to compute graph, compute status: -1
+0.11.930.545 W decode: removing memory module entries for seq_id = 0, pos = [0, +inf)
+0.11.930.586 E srv        decode: Compute error. off = 0, n_batch = 2048, ret = -3
+0.11.930.589 E srv    send_error: task id = 0, error: Compute error.
+0.11.930.591 I slot      release: id  0 | task 0 | stop processing: n_tokens = 61, truncated = 0
+[2026-12-03 06:02:56][DEBUG] 0.11.930.754 W srv          stop: cancel task, id_task = 0
+[2026-12-03 06:02:56][ERROR][qwen3.8-27b] Error: Channel Error
+    at _0x98e0de.<computed> (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:1125:10858)
+    at async _0x3be485.<computed> (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:1125:1750)
+- Caused By: EngineProtocolStreamError: Engine protocol predict stream returned an error: {"code":500,"message":"Compute error.","type":"server_error"}
+    at _0x261eeb.OpenAiCompatChatCompletionsStreamMapper.extractStandardChatCompletionStreamUpdate (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:256:218331)
+    at _0x261eeb.OpenAiCompatChatCompletionsStreamMapper.processEvent (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:256:211658)
+    at onEvent (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:256:186653)
+    at _0x18ca06.<computed> (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:256:180064)
+    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    at async _0x513bd2.<computed>.streamPrediction (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:256:186330)
+    at async _0x4c8f0e.LlamaServerEngineProtocolDriver.streamPrediction (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:256:31760)
+    at async _0x4c8f0e.LlamaServerEngineProtocolDriver.predict (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:256:29348)
+    at async _0x316bd3.EngineProtocolClient.predict (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:252:68857)
+    at async run (/Applications/LM Studio.app/Contents/Resources/app/.webpack/main/index.js:333:14973)
+[2026-12-03 06:02:56][DEBUG] 0.11.932.065 E srv  update_slots: decode() failed: Compute error.
+[2026-12-03 06:02:56][DEBUG][LMSAuthenticator][Client=0de9ab9e-539b-4e78-960f-5ccc5f3727d0] Client disconnected.
+[2026-12-03 06:02:57][DEBUG][LMSAuthenticator][Client=lms-cli] Client created.
+[2026-12-03 06:02:57][INFO][LMSAuthenticator][Client=lms-cli][Endpoint=listLoaded] Listing loaded models
+[2026-12-03 06:02:57][INFO][LMSAuthenticator][Client=lms-cli][Endpoint=listLoaded] Listing loaded models
+[2026-12-03 06:02:57][INFO][LMSAuthenticator][Client=lms-cli][Endpoint=listLoaded] Listing loaded models

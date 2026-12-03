@@ -1,0 +1,1 @@
+{"at": "17:07:48", "plan": {"qwen3.8-27b": {"gsm8k/on": 0, "mmlu_pro/on": 5, "humaneval/None": 1, "gsm8k/off": 11, "mgsm/off": 37, "structured/None": 1}, "qwen3.5-9b": {"gsm8k/on": 6, "mmlu_pro/on": 14, "humaneval/None": 4, "gsm8k/off": 10, "mgsm/off": 31, "structured/None": 0}}}

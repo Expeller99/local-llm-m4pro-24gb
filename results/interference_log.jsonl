@@ -4,3 +4,29 @@
 {"event":"end","ts":"2026-12-03T05:09:40","what":"notebook test run 2"}
 {"event":"start","ts":"2026-12-03T05:06:06","what":"9B wrapper dry run sent 4 rejected requests (400) to LM Studio"}
 {"event":"end","ts":"2026-12-03T05:06:08","what":"9B wrapper dry run sent 4 rejected requests (400) to LM Studio"}
+{"event":"start","ts":"2026-12-03T05:20:43","what":"notebook test run 3"}
+{"event":"end","ts":"2026-12-03T05:20:50","what":"notebook test run 3"}
+{"event":"start","ts":"2026-12-03T05:21:04","what":"notebook test run 4"}
+{"event":"end","ts":"2026-12-03T05:21:09","what":"notebook test run 4"}
+{"event":"start","ts":"2026-12-03T10:14:47","what":"side session dry run of run_9b load_path stage: slots_test.sdk_load ran real lms unload --all twice (not stubbed)"}
+{"event":"end","ts":"2026-12-03T10:14:49","what":"side session dry run of run_9b load_path stage"}
+{"event":"start","ts":"2026-12-03T11:36:52","what":"main session: download macmon (brew) and MGSM-ru (HF datasets-server)"}
+{"event":"end","ts":"2026-12-03T11:37:33","what":"main session: download macmon (brew) and MGSM-ru (HF datasets-server)"}
+{"event":"start","ts":"2026-12-03T11:44:30","what":"main session: bench5 offline smoke test (macmon 2 s + python import)"}
+{"event":"end","ts":"2026-12-03T11:44:40","what":"main session: bench5 offline smoke test"}
+{"event":"start","ts":"2026-12-03T11:40:35","what":"chart-polish render run 1 (headless cells)"}
+{"event":"end","ts":"2026-12-03T11:40:39","what":"chart-polish render run 1 (headless cells)"}
+{"event":"start","ts":"2026-12-03T11:43:07","what":"chart-polish render run 2 (headless cells + plots.py)"}
+{"event":"end","ts":"2026-12-03T11:43:12","what":"chart-polish render run 2 (headless cells + plots.py)"}
+{"event":"start","ts":"2026-12-03T11:44:13","what":"chart-polish notebook run"}
+{"event":"end","ts":"2026-12-03T11:44:20","what":"chart-polish notebook run"}
+{"event":"start","ts":"2026-12-03T11:45:28","what":"chart-polish data check (load_all only)"}
+{"event":"end","ts":"2026-12-03T11:45:29","what":"chart-polish data check (load_all only)"}
+{"event":"start","ts":"2026-12-03T11:46:35","what":"main session: regression check (pandas/statsmodels, few seconds)"}
+{"event":"end","ts":"2026-12-03T11:46:37","what":"main session: regression check"}
+{"event":"start","ts":"2026-12-03T11:46:47","what":"main session: regression check 2"}
+{"event":"end","ts":"2026-12-03T11:46:48","what":"main session: regression check 2"}
+{"event":"start","ts":"2026-12-03T11:47:58","what":"main session: plots.py render (9 PNG, nice 19)"}
+{"event":"end","ts":"2026-12-03T11:48:00","what":"main session: plots.py render"}
+{"event":"start","ts":"2026-12-03T15:41:00","what":"main session: bench6 dry-run + rescoring of stored answers (json only, <2 s CPU)"}
+{"event":"end","ts":"2026-12-03T15:44:00","what":"main session: bench6 dry-run + rescoring"}
