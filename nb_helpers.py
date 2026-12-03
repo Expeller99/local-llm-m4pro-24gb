@@ -14,12 +14,12 @@ HERE = Path(__file__).resolve().parent
 RES = HERE / "results"
 
 # Reference categorical palette (fixed order, light mode) and text inks.
-C = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+PAL = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 INK, INK2, GRID, SURF = "#191919", "#666666", "#e6e6e6", "#ffffff"
 COND_ORDER = ["battery_lowpower", "battery_highpower", "ac_automatic", "ac_highpower"]
 COND_RU = {"battery_lowpower": "Батарея · энергосбережение", "battery_highpower": "Батарея · высокая мощность",
            "ac_automatic": "Сеть · авто", "ac_highpower": "Сеть · высокая мощность"}
-COND_COLOR = {c: C[i] for i, c in enumerate(COND_ORDER)}
+COND_COLOR = {c: PAL[i] for i, c in enumerate(COND_ORDER)}
 
 
 def style() -> None:
@@ -38,18 +38,29 @@ def _read(path: Path) -> list[dict]:
 
 
 def _cond(r: dict) -> str:
-    if r.get("power_condition"):
-        return r["power_condition"]
-    if r.get("power_ac") is None:
+    pc = r.get("power_condition")
+    if isinstance(pc, str):
+        return pc
+    ac = r.get("power_ac")
+    if ac is None or (isinstance(ac, float) and math.isnan(ac)):
         return "battery_lowpower"  # rows written before power logging existed were all on battery + Low Power Mode
     if r["power_ac"]:
         return "ac_highpower" if r.get("power_mode") == 2 else "ac_automatic"
     return "battery_highpower" if r.get("power_mode") == 2 else "battery_lowpower"
 
 
-def download_window() -> tuple[pd.Timestamp, pd.Timestamp] | None:
-    ev = {e["event"]: pd.Timestamp(e["ts"]) for e in _read(RES / "download_log.jsonl")}
-    return (ev["start"], ev.get("end", ev.get("stopped"))) if "start" in ev else None
+def interference_windows() -> list[tuple[pd.Timestamp, pd.Timestamp, str]]:
+    """Periods with known background load: the 9B download and our own analysis runs during benchmarks."""
+    wins = []
+    for name in ("download_log.jsonl", "interference_log.jsonl"):
+        start = None
+        for e in _read(RES / name):
+            if e["event"] == "start":
+                start = pd.Timestamp(e["ts"])
+            elif start is not None and e["event"] in ("end", "stopped"):
+                wins.append((start, pd.Timestamp(e["ts"]), e.get("what", name)))
+                start = None
+    return wins
 
 
 def load_all() -> pd.DataFrame:
@@ -68,10 +79,20 @@ def load_all() -> pd.DataFrame:
                 r["block"] = "first_" + r.pop("phase")
         parts += rows
     df = pd.DataFrame(parts)
+    # Columns some blocks never write; present everywhere so later cells can filter without KeyErrors.
+    for col in ("variant", "kind", "auto_ok", "mtp", "thinking", "target_tokens", "attempt", "config", "task", "case",
+                "expected", "names", "subject", "depth", "output_md5", "thermal_warning", "i", "max_tokens", "ok",
+                "ok_json", "draft_total", "draft_accepted", "pagein_mb_per_s", "swap_mb_per_s", "gpu_util_mean",
+                "power_ac", "power_mode", "test", "q", "load_s", "server_footprint_gb", "server_mapped_file_gb"):
+        if col not in df:
+            df[col] = np.nan
     df["ts"] = pd.to_datetime(df["ts"])
     df["power_condition"] = [_cond(r) for r in df.to_dict("records")]
-    win = download_window()
-    df["during_download"] = df["ts"].between(*win) if win else False
+    # A request is "interfered" if it ended inside a window or the window began while it was running.
+    started = df["ts"] - pd.to_timedelta(df["wall_s"].fillna(0), unit="s")
+    df["interfered"] = False
+    for a, b, _ in interference_windows():
+        df["interfered"] |= (df["ts"] >= a) & (started <= b)
     if {"draft_total", "draft_accepted"} <= set(df):
         df["mtp_accept"] = df["draft_accepted"] / df["draft_total"].replace(0, np.nan)
     df["gen_tokens_per_wall_s"] = df["completion_tokens"] / df["wall_s"]
@@ -163,7 +184,7 @@ def dots_ci(ax, groups: list[tuple[str, pd.Series]], colors: list[str] | None = 
     """Horizontal strip: each run a dot, mean a tick, 95% CI a line."""
     for y, (label, xs) in enumerate(groups):
         xs = pd.Series(xs).dropna()
-        col = (colors or C)[y % len(colors or C)]
+        col = (colors or PAL)[y % len(colors or PAL)]
         jitter = np.random.default_rng(y).uniform(-0.12, 0.12, len(xs))
         ax.scatter(xs, y + jitter, s=34, color=col, alpha=0.6, edgecolor=SURF, linewidth=1.5, zorder=3)
         m, lo, hi = ci_mean(xs)
@@ -176,7 +197,7 @@ def dots_ci(ax, groups: list[tuple[str, pd.Series]], colors: list[str] | None = 
     ax.grid(axis="y", visible=False)
 
 
-def rate_bars(ax, tab: pd.DataFrame, color: str = C[0]) -> None:
+def rate_bars(ax, tab: pd.DataFrame, color: str = PAL[0]) -> None:
     """Horizontal bars of a rate with Wilson CI whiskers; tab from rate_table()."""
     y = np.arange(len(tab))
     ax.barh(y, tab["rate"], color=color, height=0.6)

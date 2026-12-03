@@ -71,22 +71,29 @@ def mmlu_subset(dataset: str, subjects: tuple[str, ...], k: int) -> list[dict]:
 
 if __name__ == "__main__":
     if not have("gsm8k"):
-        save("gsm8k", sample("openai/gsm8k", "main", "test", 60))
+        save("gsm8k", sample("openai/gsm8k", "main", "test", 150))
     if not have("mmlu"):
         save("mmlu", mmlu_subset("cais/mmlu", ("high_school_macroeconomics", "high_school_microeconomics",
                                               "high_school_mathematics", "college_computer_science",
-                                              "high_school_world_history"), 20))
+                                              "high_school_world_history"), 50))
     if not have("mmlu_ru"):
-        # Russian MMLU: CohereLabs/Global-MMLU config "ru"; first 100 rows of each subject via /filter, 20 sampled.
+        # Russian MMLU: CohereLabs/Global-MMLU config "ru"; all rows of each subject via /filter, 50 sampled.
         ru = []
         for subj in ("high_school_macroeconomics", "high_school_microeconomics", "high_school_mathematics"):
-            q = urllib.parse.urlencode({"dataset": "CohereLabs/Global-MMLU", "config": "ru", "split": "test",
-                                        "where": f"\"subject\"='{subj}'", "offset": 0, "length": 100})
-            got = [x["row"] for x in get("https://datasets-server.huggingface.co/filter?" + q)["rows"]]
+            got, off = [], 0
+            while True:
+                q = urllib.parse.urlencode({"dataset": "CohereLabs/Global-MMLU", "config": "ru", "split": "test",
+                                            "where": f"\"subject\"='{subj}'", "offset": off, "length": 100})
+                page = get("https://datasets-server.huggingface.co/filter?" + q)["rows"]
+                got += [x["row"] for x in page]
+                off += 100
+                if len(page) < 100:
+                    break
+                time.sleep(1.5)
             ru += [{"subject": r["subject"], "question": r["question"], "sample_id": r["sample_id"],
                     "choices": [r["option_a"], r["option_b"], r["option_c"], r["option_d"]],
-                    "answer": "ABCD".index(r["answer"])} for r in random.Random(42).sample(got, 20)]
+                    "answer": "ABCD".index(r["answer"])} for r in random.Random(42).sample(got, 50)]
             time.sleep(2)
         save("mmlu_ru", ru)
     if not have("humaneval"):
-        save("humaneval", sample("openai/openai_humaneval", "openai_humaneval", "test", 30))
+        save("humaneval", sample("openai/openai_humaneval", "openai_humaneval", "test", 60))

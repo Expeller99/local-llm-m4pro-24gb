@@ -1,0 +1,24 @@
+model,benchmark,variant,score,mode,shots,source_url,note
+Qwen3.8-27B,GPQA,GPQA Diamond,89.2,thinking (default; card does not label mode per row),not stated,https://huggingface.co/Qwen/Qwen3.8-27B,Post-trained model; full-precision official score
+Qwen3.8-27B,LiveCodeBench,LiveCodeBench v6,90.3,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.8-27B,Used in place of HumanEval (not reported)
+Qwen3.8-27B,IFBench,IFBench,79.5,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.8-27B,IFBench is NOT IFEval; IFEval not reported for Qwen3.8-27B
+Qwen3.8-27B,AIME25 (quant accuracy recovery),Unsloth UD3 GGUF quants vs BF16 (quant sizes not itemised in text),93-96%,thinking,"avg of 14 trials",https://unsloth.ai/docs/models/qwen3.8,Unsloth-reported accuracy recovery range; per-quant KLD/top-1 for UD-IQ4_XS / Q4_K_M only shown as images (no numbers in text)
+Qwen3.5-9B,MMLU-Pro,MMLU-Pro,82.5,thinking (default; compared against Thinking models; not explicitly labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,Post-trained model; full-precision official score
+Qwen3.5-9B,MMLU-Redux,MMLU-Redux,91.1,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,
+Qwen3.5-9B,GPQA,GPQA Diamond,81.7,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,
+Qwen3.5-9B,SuperGPQA,SuperGPQA,58.2,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,
+Qwen3.5-9B,IFEval,IFEval,91.5,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,
+Qwen3.5-9B,IFBench,IFBench,64.5,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,
+Qwen3.5-9B,LiveCodeBench,LiveCodeBench v6,65.6,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,Used in place of HumanEval (not reported)
+Qwen3.5-9B,BFCL,BFCL-V4,66.1,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,
+Qwen3.5-9B,tau2-bench,TAU2-Bench,79.1,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,Official setup except airline domain uses fixes from the Claude Opus 4.5 system card
+Qwen3.5-9B,MMMLU,MMMLU,81.2,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,Multilingual
+Qwen3.5-9B,MMLU-ProX,MMLU-ProX (avg 29 languages),76.3,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,Multilingual; no Russian-specific breakdown published
+Qwen3.5-9B,INCLUDE,INCLUDE,75.6,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,Multilingual
+Qwen3.5-9B,NOVA-63,NOVA-63,55.9,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,Multilingual
+Qwen3.5-9B,Global PIQA,Global PIQA,83.2,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,Multilingual
+Qwen3.5-9B,PolyMATH,PolyMATH,57.3,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,Multilingual math
+Qwen3.5-9B,WMT24++,WMT24++ (harder subset; avg 55 languages; XCOMET-XXL),72.6,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,Multilingual translation
+Qwen3.5-9B,MAXIFE,MAXIFE (English + multilingual original prompts; 23 settings),83.4,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,Multilingual instruction following
+Qwen3.5-9B,AA-LCR,AA-LCR,63.0,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,Long-context (RULER/needle not reported)
+Qwen3.5-9B,LongBench,LongBench v2,55.2,thinking (default; not labelled),not stated,https://huggingface.co/Qwen/Qwen3.5-9B,Long-context (RULER/needle not reported)

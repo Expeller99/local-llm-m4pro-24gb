@@ -6,12 +6,12 @@ Speed
                tg128 / tg512 (generation), 5 repeats each, MTP on and off
   determinism  temperature 0, same prompt x5: identical outputs? (and is MTP lossless?)
 Quality (fixed seed-42 subsets from data/, same questions for every model)
-  gsm8k        grade-school math word problems, exact match on the final number (60, thinking off;
-               first 20 again with thinking on)
-  mmlu         multiple-choice knowledge, English (100: macro/micro economics, HS math, CS, world history)
-  mmlu_ru      the same subjects in Russian (60, CohereLabs/Global-MMLU)
+  gsm8k        grade-school math word problems, exact match on the final number (150, thinking off;
+               first 30 again with thinking on)
+  mmlu         multiple-choice knowledge, English (250: 50 each of macro/micro economics, HS math, CS, world history)
+  mmlu_ru      the same subjects in Russian (150, CohereLabs/Global-MMLU)
   ifeval_ru    IFEval-style verifiable instructions written in Russian (20, programmatic checks)
-  humaneval    code generation, pass@1: generated function is executed against the official tests (30)
+  humaneval    code generation, pass@1: generated function is executed against the official tests (60)
   niah         needle in a haystack: a fact hidden at 10/50/90% depth of 2k-16k token contexts (+24k)
 
 Run:  python3 bench4.py --blocks all [--model qwen3.8-27b --model-bytes 14352911264]
@@ -105,7 +105,7 @@ def same_number(a: str | None, b: str) -> bool:
 
 def b_gsm8k() -> None:
     qs = load_set("gsm8k")
-    for mode_name, mode, cap, items in (("off", NON_THINKING, 700, qs), ("on", THINKING, 3500, qs[:20])):
+    for mode_name, mode, cap, items in (("off", NON_THINKING, 700, qs), ("on", THINKING, 3500, qs[:30])):
         for j, q in enumerate(items):
             gold = q["answer"].split("####")[-1].strip().replace(",", "")
             prompt = q["question"] + "\n\nSolve step by step. End with a line 'Answer: <number>'."
@@ -126,8 +126,9 @@ def b_mmlu(name: str = "mmlu") -> None:
                 "Answer with a single letter (A, B, C or D) and nothing else.")
         data, p = call(chat(f"{q['question']}\n\n{opts}\n\n{tail}", max_tokens=5))
         t = text_of(data).strip()
-        m = re.search(r"[ABCDАВСДБ]", t)
-        pred = LETTER.get(m.group(0)) if m else None
+        # a standalone letter only: "Answer: C" must give C, not the A of "Answer"
+        m = re.search(r"(?<![A-Za-zА-Яа-яЁё])([ABCDАВСДБ])(?![A-Za-zА-Яа-яЁё])", t)
+        pred = LETTER.get(m.group(1)) if m else None
         rec(name, {"q": j, "subject": q["subject"]}, data, p,
             {"gold": "ABCD"[q["answer"]], "pred": pred, "auto_ok": pred == "ABCD"[q["answer"]]})
 
@@ -206,6 +207,9 @@ def b_humaneval() -> None:
         code = extract_code(text_of(data))
         if f"def {q['entry_point']}" not in code:
             code = q["prompt"] + code
+        else:  # keep the task's own imports (typing.List etc.) even if the model dropped them
+            imports = "\n".join(l for l in q["prompt"].splitlines() if l.startswith(("import ", "from ")))
+            code = imports + "\n" + code
         rec("humaneval", {"q": j, "task_id": q["task_id"]}, data, p,
             {"auto_ok": run_tests(code, q["test"], q["entry_point"])})
 

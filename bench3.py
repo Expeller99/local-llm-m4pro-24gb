@@ -36,16 +36,18 @@ def lms_load_flags(*flags: str, ctx: int = 32768) -> float:
 
 
 def b_mtp_prefill() -> None:
-    for mtp in ("on", "off"):
+    """MTP on/off in ABBA order (on, off, off, on) so drift does not masquerade as an MTP effect."""
+    for rnd, mtp in ((1, "on"), (1, "off"), (2, "off"), (2, "on")):
         load_s = lms_load_flags("--speculative-draft-mtp" if mtp == "on" else "--no-speculative-draft-mtp")
+        meta = {"mtp": mtp, "round": rnd, "load_s": load_s}
         for i in range(3):
             data, p = call(chat(LESSON, max_tokens=400))
-            record("mtp_prefill", {"mtp": mtp, "target_tokens": 0, "kind": "decode", "i": i, "load_s": load_s}, data, p)
-        for tok, n in ((2048, 3), (8192, 2)):
+            record("mtp_prefill", {**meta, "target_tokens": 0, "kind": "decode", "i": i}, data, p)
+        for tok, n in ((2048, 2), (8192, 1)):
             for i in range(n):
                 body = chat("Одним словом: о чём этот текст?", sys_prompt=nonce() + filler(tok), max_tokens=8)
                 data, p = call(body)
-                record("mtp_prefill", {"mtp": mtp, "target_tokens": tok, "i": i, "load_s": load_s}, data, p)
+                record("mtp_prefill", {**meta, "target_tokens": tok, "kind": "prefill", "i": i}, data, p)
 
 
 def b_mtp_tune() -> None:
@@ -56,12 +58,13 @@ def b_mtp_tune() -> None:
         "draft4": ["--speculative-draft-max-tokens", "4"],
         "draft4_p075": ["--speculative-draft-max-tokens", "4", "--speculative-draft-min-continue-probability", "0.75"],
     }
-    for name, flags in configs.items():
-        load_s = lms_load_flags("--speculative-draft-mtp", *flags)
+    order = [(1, n) for n in configs] + [(2, n) for n in reversed(list(configs))]  # ABBA
+    for rnd, name in order:
+        load_s = lms_load_flags("--speculative-draft-mtp", *configs[name])
         for kind, prompt in (("prose", LESSON), ("code", CODE)):
-            for i in range(3):
+            for i in range(2):
                 data, p = call(chat(prompt, max_tokens=300))
-                record("mtp_tune", {"config": name, "kind": kind, "i": i, "load_s": load_s}, data, p)
+                record("mtp_tune", {"config": name, "round": rnd, "kind": kind, "i": i, "load_s": load_s}, data, p)
 
 
 def b_prefix_reuse() -> None:

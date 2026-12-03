@@ -1,0 +1,36 @@
+{
+ "Generation, tokens/s": {
+  "Battery · Low Power Mode": {
+   "mean": 9.2,
+   "ci95": 0.5,
+   "n": 21
+  },
+  "Battery · High Power": {
+   "mean": 20.1,
+   "ci95": 1.4,
+   "n": 5
+  },
+  "Plugged in · High Power": {
+   "mean": 25.1,
+   "ci95": 2.7,
+   "n": 15
+  }
+ },
+ "Prompt processing, tokens/s": {
+  "Battery · Low Power Mode": {
+   "mean": 49.0,
+   "ci95": 6.3,
+   "n": 8
+  },
+  "Plugged in · Automatic": {
+   "mean": 98.4,
+   "ci95": 1.7,
+   "n": 3
+  },
+  "Plugged in · High Power": {
+   "mean": 114.1,
+   "ci95": 1.5,
+   "n": 7
+  }
+ }
+}

@@ -1,0 +1,44 @@
+name: Mac results
+description: Share local LLM numbers from your Mac so they can go into the community table.
+title: "[results] <chip> <memory> · <model>"
+labels: ["mac-results"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Numbers are only comparable when the setup is known, so please fill in every field you can.
+        Tip: `system_profiler SPHardwareDataType SPDisplaysDataType`, `pmset -g batt`, `pmset -g custom`.
+  - type: input
+    id: chip
+    attributes: {label: Chip and GPU cores, placeholder: "M4 Pro, 20-core GPU"}
+    validations: {required: true}
+  - type: input
+    id: memory
+    attributes: {label: Unified memory, placeholder: "24 GB"}
+    validations: {required: true}
+  - type: dropdown
+    id: power
+    attributes:
+      label: Power during the test
+      options: ["Plugged in · High Power", "Plugged in · Automatic", "Battery · High Power", "Battery · Automatic", "Battery · Low Power Mode", "Not sure"]
+    validations: {required: true}
+  - type: input
+    id: engine
+    attributes: {label: Engine and version, placeholder: "LM Studio 0.4.29 (llama.cpp Metal 2.84.0) / MLX / Ollama"}
+    validations: {required: true}
+  - type: input
+    id: model
+    attributes: {label: Model file, placeholder: "unsloth/Qwen3.8-27B-GGUF · UD-IQ4_XS"}
+    validations: {required: true}
+  - type: input
+    id: settings
+    attributes: {label: Context length, MTP / speculative decoding, KV cache type, placeholder: "32k, MTP on, f16"}
+  - type: textarea
+    id: numbers
+    attributes:
+      label: Results
+      description: Generation tokens/s, prompt-processing tokens/s (and prompt length), free RAM %, swap. Or paste results/summary.md.
+    validations: {required: true}
+  - type: textarea
+    id: notes
+    attributes: {label: Anything else, description: "Other apps open, thermals, surprises"}

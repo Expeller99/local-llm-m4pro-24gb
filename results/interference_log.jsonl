@@ -1,0 +1,6 @@
+{"event":"start","ts":"2026-12-03T05:09:04","what":"notebook test run + dependency install"}
+{"event":"end","ts":"2026-12-03T05:09:13","what":"notebook test run + dependency install"}
+{"event":"start","ts":"2026-12-03T05:09:35","what":"notebook test run 2"}
+{"event":"end","ts":"2026-12-03T05:09:40","what":"notebook test run 2"}
+{"event":"start","ts":"2026-12-03T05:06:06","what":"9B wrapper dry run sent 4 rejected requests (400) to LM Studio"}
+{"event":"end","ts":"2026-12-03T05:06:08","what":"9B wrapper dry run sent 4 rejected requests (400) to LM Studio"}

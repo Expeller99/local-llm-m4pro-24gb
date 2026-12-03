@@ -52,7 +52,7 @@ md("""
 
 **Важная оговорка про условия.** Первые прогоны шли от батареи в режиме энергосбережения: это обнаружилось по ходу.
 Эти данные не выброшены, а сохранены как отдельное условие (раздел 2). Девятимиллиардную модель Qwen3.5-9B качали
-параллельно с 04:42 до 04:55; строки, попавшие в это окно, помечены `during_download`, а блоки повторены позже.
+параллельно с 04:42 до 04:55; строки, попавшие в это окно, помечены `interfered` (как и запросы, во время которых шёл анализ данных — см. `results/interference_log.jsonl`), а блоки повторены позже.
 """)
 
 code("""
@@ -82,7 +82,7 @@ Mac работал от батареи с режимом энергосбере�
 """)
 code("""
 dec = df[df.block.isin(["first_decode", "decode_repeat"]) & ((df.get("variant", "mtp_on") == "mtp_on") | df.variant.isna())
-         & ~df.during_download]
+         & ~df.interfered]
 order = [c for c in COND_ORDER if c in set(dec.power_condition)]
 display(describe(dec, "power_condition", "decode_tps").loc[order])
 fig, ax = plt.subplots(figsize=(9, 1.1 * len(order) + 1.5))
@@ -101,7 +101,7 @@ cmp
 """)
 code("""
 # Prefill тоже зависит от режима? (все запросы с промптом >= 1000 токенов)
-pre = df[(df.prompt_tokens >= 1000) & ~df.during_download & df.prefill_tps.notna()]
+pre = df[(df.prompt_tokens >= 1000) & ~df.interfered & df.prefill_tps.notna()]
 display(describe(pre, "power_condition", "prefill_tps"))
 """)
 
@@ -155,7 +155,7 @@ md("""
 """)
 code("""
 nomtp = df[df.draft_total.isna() | (df.draft_total == 0)]
-nomtp = nomtp[(nomtp.completion_tokens >= 100) & ~nomtp.during_download]
+nomtp = nomtp[(nomtp.completion_tokens >= 100) & ~nomtp.interfered]
 if len(nomtp):
     e = nomtp.assign(bw=14.352911264 * nomtp.decode_tps)
     display(describe(e, "power_condition", "bw"))
@@ -164,10 +164,10 @@ if len(nomtp):
 
 md("## 4. Генерация: длина ответа и стабильность")
 code("""
-dl = df[(df.block == "decode_length") & ~df.during_download]
+dl = df[(df.block == "decode_length") & ~df.interfered]
 if len(dl):
     display(describe(dl, ["power_condition", "max_tokens"], "decode_tps"))
-rep = df[(df.block == "decode_repeat") & ~df.during_download]
+rep = df[(df.block == "decode_repeat") & ~df.interfered]
 print("Коэффициент вариации (decode_repeat), %:", describe(rep, "power_condition", "decode_tps")["cv_%"].to_dict())
 """)
 
@@ -178,7 +178,7 @@ md("""
 для любого промпта, в том числе для системного промпта OpenClaw (~14k токенов).
 """)
 code("""
-ps = df[df.block.isin(["prefill_sizes", "llamabench"]) & (df.completion_tokens <= 8) & df.ttft_s.notna() & ~df.during_download]
+ps = df[df.block.isin(["prefill_sizes", "llamabench"]) & (df.completion_tokens <= 8) & df.ttft_s.notna() & ~df.interfered]
 ps = ps[ps.get("mtp", "on").fillna("on") == "on"] if "mtp" in ps else ps
 fig, ax = plt.subplots(figsize=(9, 4.5))
 fits = {}
@@ -222,7 +222,7 @@ if len(mt):
     cfgs = list(dict.fromkeys(mt.config)); w = 0.38
     for j, kind in enumerate(["prose", "code"]):
         st_ = [ci_mean(mt[(mt.config == c) & (mt.kind == kind)].decode_tps) for c in cfgs]
-        ax.bar(np.arange(len(cfgs)) + (j - .5) * w, [s[0] for s in st_], w - .04, color=C[j],
+        ax.bar(np.arange(len(cfgs)) + (j - .5) * w, [s[0] for s in st_], w - .04, color=PAL[j],
                yerr=[[s[0] - s[1] for s in st_], [s[2] - s[0] for s in st_]], capsize=3, label={"prose": "текст", "code": "код"}[kind])
     ax.set_xticks(range(len(cfgs)), cfgs); ax.set_ylabel("генерация, токенов/с"); ax.grid(axis="x", visible=False)
     ax.set_title("Настройки MTP"); subtitle(ax, "среднее и 95% CI"); ax.legend(); plt.tight_layout(); plt.show()
@@ -254,7 +254,7 @@ if len(eng):
         tab = describe(s, ["block", "variant"], col)[["n", "mean", "ci95_lo", "ci95_hi"]]
         display(tab)
         fig, ax = plt.subplots(figsize=(9, 0.45 * len(tab) + 1.6))
-        dots_ci(ax, [(f"{b}: {v}", s[(s.block == b) & (s.variant == v)][col]) for b, v in tab.index], [C[0]] * len(tab))
+        dots_ci(ax, [(f"{b}: {v}", s[(s.block == b) & (s.variant == v)][col]) for b, v in tab.index], [PAL[0]] * len(tab))
         ax.set_xlabel(f"{kind}, токенов/с"); ax.set_title(f"Варианты загрузки: {kind}"); plt.tight_layout(); plt.show()
 """)
 
@@ -266,7 +266,7 @@ if len(su):
     print(f"Тренд: {lr.slope:+.3f} ток/с на ответ (95% CI ±{1.96 * lr.stderr:.3f}), Kendall τ={kt.statistic:.2f}, p={kt.pvalue:.3g}")
     print("Предупреждения о перегреве:", int(su.thermal_warning.fillna(False).sum()))
     fig, ax = plt.subplots(figsize=(9, 4))
-    ax.plot(su.i + 1, su.decode_tps, color=C[0], lw=2, marker="o", ms=7, mec=SURF, mew=2)
+    ax.plot(su.i + 1, su.decode_tps, color=PAL[0], lw=2, marker="o", ms=7, mec=SURF, mew=2)
     ax.plot(su.i + 1, lr.intercept + lr.slope * su.i, color=INK2, ls="--", lw=1.5)
     ax.set_ylim(bottom=0); ax.set_xlabel("ответ подряд (~800 токенов)"); ax.set_ylabel("ток/с")
     ax.set_title("20 длинных ответов подряд"); plt.tight_layout(); plt.show()
@@ -361,7 +361,7 @@ if len(de):
 
 md("## 13. Сколько реально ждать: типичные задачи")
 code("""
-tasks = df[df.block.isin(["quality", "gsm8k", "humaneval", "ifeval_ru", "tools"]) & ~df.during_download]
+tasks = df[df.block.isin(["quality", "gsm8k", "humaneval", "ifeval_ru", "tools"]) & ~df.interfered]
 if len(tasks):
     t = tasks.groupby(["block", "power_condition"]).agg(n=("wall_s", "size"), median_s=("wall_s", "median"),
                                                         p90_s=("wall_s", lambda x: x.quantile(.9)),
@@ -369,7 +369,64 @@ if len(tasks):
     display(t)
 """)
 
-md("## 14. Сводка проверки гипотез")
+md("""
+## 14. Достаточно ли данных? Мощность исследования
+
+Для каждого блока: сколько наблюдений, какая ширина 95% интервала и какую **минимальную разницу** можно обнаружить
+с мощностью 80% (α = 0.05). Если реальная разница меньше — данные её не покажут, и вывод «разницы нет» делать нельзя.
+""")
+code("""
+from scipy.stats import norm
+za, zb = norm.ppf(0.975), norm.ppf(0.8)
+rows = []
+for (block, cond), s in df[df.decode_tps.notna() & (df.completion_tokens >= 50)].groupby(["block", "power_condition"]):
+    if len(s) >= 3:
+        sd = s.decode_tps.std(ddof=1)
+        rows.append({"block": block, "condition": cond, "metric": "decode ток/с", "n": len(s), "mean": s.decode_tps.mean(),
+                     "sd": sd, "ci95_half": ci_mean(s.decode_tps)[0] - ci_mean(s.decode_tps)[1],
+                     "MDE_two_groups": (za + zb) * sd * np.sqrt(2 / len(s))})
+for block, s in df[df.auto_ok.notna()].groupby("block"):
+    k, n = int(s.auto_ok.astype(bool).sum()), len(s)
+    lo, hi = wilson(k, n); p = k / n
+    rows.append({"block": block, "condition": "", "metric": "доля верных", "n": n, "mean": p, "sd": np.sqrt(p * (1 - p)),
+                 "ci95_half": (hi - lo) / 2, "MDE_two_groups": (za + zb) * np.sqrt(2 * max(p * (1 - p), 0.05) / n)})
+power = pd.DataFrame(rows).round(3)
+power
+""")
+md("""
+**Как читать `MDE_two_groups`.** Для сравнения двух независимых групп (например, двух вариантов загрузки) это наименьшая
+разница средних, которую мы надёжно увидим. Для сравнения двух моделей **на одних и тех же вопросах** (27B против 9B)
+используется парный тест Макнемара: он мощнее, примерно 150 общих вопросов позволяют увидеть разницу ~10 п.п.
+""")
+
+md("""
+## 15. Наши результаты против официальных
+
+Официальные цифры — из карточек моделей (полная точность, часто с режимом thinking и другим форматом промпта).
+У нас 4-битный квант, маленькие подвыборки и короткий zero-shot промпт без thinking, поэтому ожидаем
+совпадение в пределах интервала или ниже. Если официальная цифра внутри нашего 95% интервала — расхождения нет.
+""")
+code("""
+ref_path = HERE / "data" / "reference_scores.csv"
+if ref_path.exists():
+    ref = pd.read_csv(ref_path)
+    display(ref)
+    ours = rate_table(df[df.auto_ok.notna() & df.block.isin(["gsm8k", "mmlu", "mmlu_ru", "humaneval", "ifeval_ru"])
+                         & ~((df.block == "gsm8k") & (df.get("thinking") == "on"))], "block")
+    key = {"gsm8k": "gsm8k", "mmlu": "mmlu", "humaneval": "humaneval", "ifeval_ru": "ifeval", "mmlu_ru": "mmlu"}
+    rows = []
+    for b, r in ours.iterrows():
+        m = ref[(ref.model.str.contains("27B", case=False)) & ref.benchmark.str.lower().str.replace("-", "").str.startswith(key[b])]
+        for _, x in m.iterrows():
+            off = float(x.score) / (100 if float(x.score) > 1 else 1)
+            rows.append({"наш блок": b, "наш результат": r.rate, "95% CI": f"[{r.wilson_lo:.2f}; {r.wilson_hi:.2f}]",
+                         "официально": off, "вариант": x.variant, "режим": x["mode"], "внутри CI": r.wilson_lo <= off <= r.wilson_hi})
+    display(pd.DataFrame(rows))
+else:
+    print("data/reference_scores.csv не найден")
+""")
+
+md("## 16. Сводка проверки гипотез")
 code("""
 def verdict_row(h, claim, evidence, verdict):
     return {"#": h, "Гипотеза": claim, "Данные": evidence, "Вывод": verdict}
@@ -378,7 +435,7 @@ rows = []
 def mean_of(mask, col="decode_tps"):
     s = df[mask][col].dropna(); return s.mean() if len(s) else float("nan")
 lp = mean_of(df.block.isin(["first_decode", "decode_repeat"]) & (df.power_condition == "battery_lowpower"))
-hp = mean_of(df.block.isin(["decode_repeat"]) & df.power_condition.isin(["ac_highpower", "ac_automatic"]) & ~df.during_download)
+hp = mean_of(df.block.isin(["decode_repeat"]) & df.power_condition.isin(["ac_highpower", "ac_automatic"]) & ~df.interfered)
 rows.append(verdict_row("H19", "Энергосбережение режет скорость", f"{lp:.1f} → {hp:.1f} ток/с", "подтверждена" if hp > 1.5 * lp else "не подтверждена"))
 if "pagein_mb_per_s" in df:
     s = df[(df.completion_tokens >= 100) & df.pagein_mb_per_s.notna() & df.power_condition.isin(["ac_highpower", "ac_automatic"])]
@@ -391,8 +448,9 @@ pd.DataFrame(rows)
 md("""
 Остальные вердикты (MTP, кэш, KV, батч, контекст, качество) сформулированы в README по таблицам разделов 6–12.
 
-## 15. Ограничения
-- Одна машина, одна модель и квант; выборки качества маленькие (интервалы широкие — смотрите их, а не только среднее).
+## 17. Ограничения
+- Одна машина, один квант на модель; выборки качества — подвыборки официальных наборов (интервалы в разделе 14).
+- IFEval-ru — наши собственные проверяемые инструкции по образцу IFEval, а не официальный набор; разбиение на предложения упрощённое (сокращения вроде «т.е.» его ломают).
 - Фон macOS (индексация, другие программы) не контролировался полностью; поэтому записаны подкачка, своп и загрузка GPU.
 - Порядок блоков не рандомизирован: возможен дрейф (нагрев, фрагментация памяти). Блок `sustained` оценивает нагрев.
 - Режимы питания переключались вручную; точное время переключения на батарее восстановлено по скачку скорости.

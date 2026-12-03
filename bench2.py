@@ -382,26 +382,35 @@ def b_thinking() -> None:
 
 
 def sdk_variants(variants: dict, block: str) -> None:
+    """Load each configuration and measure it, in two rounds with ABBA order (A B C, then C B A).
+
+    Running variants back to back would confound them with drift (heat, growing swap, page cache);
+    the reversed second round balances position. 3 decode + 2 prefill per round = 6 + 4 per variant,
+    enough to detect ~1.3 tok/s decode and ~8% prefill differences at 80% power.
+    """
     import lmstudio as lms
     from lmstudio import LlmLoadModelConfig
+    names = list(variants)
+    order = [(1, n) for n in names] + [(2, n) for n in reversed(names)]
     with lms.Client() as client:
-        for name, cfg in variants.items():
+        for pos, (rnd, name) in enumerate(order):
             for m in client.llm.list_loaded():
                 m.unload()
             time.sleep(3)
             t0 = time.time()
-            cfg = dict(cfg)
+            cfg = dict(variants[name])
             ratio = cfg.pop("gpu_ratio", 1.0)
             client.llm.load_new_instance(MODEL, config=LlmLoadModelConfig(gpu={"ratio": ratio}, **cfg))
             load_s = round(time.time() - t0, 1)
             time.sleep(5)
-            print(json.dumps({"variant": name, "load_s": load_s, **footprint(), **mem()}), flush=True)
+            print(json.dumps({"variant": name, "round": rnd, "load_s": load_s, **footprint(), **mem()}), flush=True)
+            meta = {"variant": name, "round": rnd, "position": pos, "load_s": load_s}
             for i in range(3):
                 data, p = call(chat(LESSON, max_tokens=300))
-                record(block, {"variant": name, "kind": "decode", "i": i, "load_s": load_s}, data, p)
+                record(block, {**meta, "kind": "decode", "i": i}, data, p)
             for i in range(2):
                 data, p = call(chat("Одним словом: о чём текст?", sys_prompt=nonce() + filler(2048), max_tokens=8))
-                record(block, {"variant": name, "kind": "prefill", "i": i, "load_s": load_s}, data, p)
+                record(block, {**meta, "kind": "prefill", "i": i}, data, p)
         for m in client.llm.list_loaded():
             m.unload()
 

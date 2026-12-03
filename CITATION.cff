@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use these benchmarks or data, please cite them as below."
+title: "Local LLMs on a 24 GB MacBook Pro: what decides the speed"
+type: dataset
+authors:
+  - alias: Expeller99
+repository-code: "https://github.com/Expeller99/local-llm-m4pro-24gb"
+license: MIT
+date-released: 2026-12-03
+keywords: [local LLM, Apple Silicon, LM Studio, llama.cpp, benchmark, Qwen]
