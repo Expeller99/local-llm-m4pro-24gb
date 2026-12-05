@@ -19,7 +19,10 @@ Order: block by block, both models per block, so a block that finishes is always
 Stops starting new draws after --deadline.
 
 Writes results/bench6_cap.jsonl and results/qwen3.5-9b/bench6_cap.jsonl; old files are only read.
-Run:  caffeinate -is uv run -q --with lmstudio python bench6.py --start-at 18:30 --deadline 23:15 [--dry-run]
+Gentle mode: pauses when the GPU is hot, rests after every request, waits for memory, runs on battery only above 50 %,
+never with the lid closed, and unloads the model at the end (see the constants below).
+
+Run:  caffeinate -is uv run -q --with lmstudio python bench6.py --deadline 22:45 [--start-at HH:MM] [--dry-run]
 """
 from __future__ import annotations
 
@@ -37,17 +40,29 @@ from bench2 import NON_THINKING, THINKING, TRANSCRIPT, Unsafe, chat
 
 HERE = Path(__file__).resolve().parent
 RES = HERE / "results"
-MAX_TRIES = 4
-CAP_PLAIN, CAP_THINK = 8192, 30000
+MAX_TRIES = 3  # 4 until 19:05 on 3 Dec; 3 after, to reach more items on battery (either is exact rejection sampling)
+CAP_PLAIN, CAP_THINK = 8192, 16384  # thinking cap 16384 (not 30000): bounds one continuous GPU run to ~15 min
+
+# Gentle mode (added 3 Dec after the Mac stalled hot at the end of a long day of benchmarks). Accuracy does not depend on
+# speed, so the run can pause as often as needed without changing the result.
+HOT_GPU_C, COOL_GPU_C = 85.0, 65.0        # pause before a request if the GPU is above HOT, resume when below COOL
+REST_FRAC, REST_MIN_S, REST_MAX_S = 0.25, 10, 120  # after each request rest a quarter of its duration (10 s .. 2 min);
+#                                                   was 0.5/20/300 until 19:05 (idle rest burns battery; heat is held by HOT/COOL)
+BATTERY_FLOOR = 20                         # on battery: run while charge >= 20 % (was 50 % until 19:05), then wait for AC
+MEM_FREE_MIN, SWAP_MAX_MB = 5, 20000       # stricter than the global guard (3 %, 30 GB). Was 10 % until 19:48: with the
+#                                          27B loaded free RAM sits at ~8 %, so 10 % blocked the run for 30 min.
+#                                          Swap was 12 GB until 22:55: macOS does not shrink swap when idle, so the run
+#                                          waited 20:52-22:55 for nothing; 20 GB still leaves 10 GB below the global stop
 
 MODELS = {  # key: (bytes, mtp, old result files, new output file)
     "qwen3.8-27b": (14_352_911_264, True, [RES / "bench4.jsonl", RES / "bench5.jsonl"], RES / "bench6_cap.jsonl"),
     "qwen3.5-9b": (5_680_522_464, False, [RES / "qwen3.5-9b/bench4.jsonl", RES / "qwen3.5-9b/bench5.jsonl"],
                    RES / "qwen3.5-9b/bench6_cap.jsonl"),
 }
-# (block, thinking) in run order: thinking blocks first, where the cap cut the most answers
-ORDER = [("gsm8k", "on"), ("mmlu_pro", "on"), ("humaneval", None), ("gsm8k", "off"), ("mgsm", "off"),
-         ("structured", None)]
+# (block, thinking) in run order. From 19:05: gsm8k/on (already started) is finished first, then the cheap non-thinking
+# sets (old cap 700-800), and the long thinking MMLU-Pro last: the most items per joule on battery. Both models per set.
+ORDER = [("gsm8k", "on"), ("gsm8k", "off"), ("mgsm", "off"), ("humaneval", None), ("structured", None),
+         ("mmlu_pro", "on")]
 OLD_CAP = {("gsm8k", "on"): 3500, ("mmlu_pro", "on"): 4000, ("humaneval", None): 800, ("gsm8k", "off"): 700,
            ("mgsm", "off"): 700, ("structured", None): 700}
 
@@ -168,6 +183,7 @@ def load(model: str) -> None:
     bench2.OUT = MODELS[model][3]
     # the exact flags of the original runs: 27B as bench4.reload(True); 9B as run_9b.py (no MTP flag at all)
     flags = ["--speculative-draft-mtp"] if MODELS[model][1] else []
+    subprocess.run([str(bench2.LMS), "server", "start"], capture_output=True)  # not running after a reboot
     subprocess.run([str(bench2.LMS), "unload", "--all"], capture_output=True)
     subprocess.run([str(bench2.LMS), "load", model, "-c", "32768", "--gpu", "max", "--parallel", "1", *flags, "-y"],
                    capture_output=True)
@@ -180,13 +196,47 @@ def load(model: str) -> None:
     bench2.call(chat("Привет", max_tokens=8))  # warm-up, not recorded
 
 
-def wait_ac(deadline: float) -> bool:
+SWAP_LIMIT = SWAP_MAX_MB  # set at start: swap at start + 6 GB, at most 26 GB (macOS keeps swap once used, so a fixed
+#                          ceiling can lock the run forever: 20:52-22:55 on 3 Dec)
+PW = None  # bench5.Power: one macmon process sampling temperatures every 2 s
+
+
+def gpu_temp() -> float | None:
+    with PW.lock:
+        xs = [s["gpu_temp_c"] for t, s in PW.samples[-3:] if s.get("gpu_temp_c")]
+    return max(xs) if xs else None
+
+
+def lid_closed() -> bool:
+    out = subprocess.run(["ioreg", "-r", "-k", "AppleClamshellState", "-d", "4"], capture_output=True, text=True).stdout
+    return '"AppleClamshellState" = Yes' in out
+
+
+def ready(deadline: float) -> bool:
+    """Wait until it is safe and gentle to send the next request; False if the deadline passes while waiting."""
+    hot = False
     while time.time() < deadline:
-        if bench2.mem().get("power_ac") is not False:
+        m, t = bench2.mem(), gpu_temp()
+        why = None
+        if lid_closed():
+            why = "lid closed"
+        elif m.get("power_ac") is False and (m.get("battery_pct") or 0) < BATTERY_FLOOR:
+            why = f"battery {m.get('battery_pct')}% < {BATTERY_FLOOR}%, waiting for the charger"
+        elif m.get("mem_free_pct", 100) < MEM_FREE_MIN or m.get("swap_used_mb", 0) > SWAP_LIMIT:
+            why = f"memory: free {m.get('mem_free_pct')}%, swap {m.get('swap_used_mb')} MB"
+        elif t is not None and (t > HOT_GPU_C or (hot and t > COOL_GPU_C)):
+            hot, why = True, f"GPU {t:.0f} C, cooling down to {COOL_GPU_C:.0f} C"
+        if why is None:
             return True
-        log(waiting="on battery, paused until AC")
-        time.sleep(60)
+        log(waiting=why)
+        time.sleep(30)
     return False
+
+
+def rest(wall_s: float) -> float:
+    r = min(REST_MAX_S, max(REST_MIN_S, REST_FRAC * wall_s))
+    time.sleep(r)
+    return r
 
 
 def at(hhmm: str) -> float:
@@ -200,6 +250,7 @@ def main() -> None:
     ap.add_argument("--start-at", default=None)
     ap.add_argument("--deadline", default="23:15")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--model", choices=list(MODELS), default=None, help="run only this model (default: both, per set)")
     a = ap.parse_args()
     deadline = at(a.deadline)
     plan = {m: cut_items(m) for m in MODELS}
@@ -209,27 +260,53 @@ def main() -> None:
     if a.start_at:
         while time.time() < at(a.start_at):
             time.sleep(30)
-    log(start=True, **bench2.mem())
+    global PW, SWAP_LIMIT
+    SWAP_LIMIT = min(26000, max(SWAP_MAX_MB, bench2.mem().get("swap_used_mb", 0) + 6000))
+    PW = bench5.Power(interval_ms=2000)
+    time.sleep(5)
+    log(start=True, gpu_c=gpu_temp(), swap_limit_mb=SWAP_LIMIT, **bench2.mem())
+    # resume: items already accepted or tried MAX_TRIES times in an earlier start are skipped, others continue their tries
+    done: dict[tuple, list] = {}
+    for model in MODELS:
+        f = MODELS[model][3]
+        if f.exists():
+            for line in f.read_text().splitlines():
+                if line.strip():
+                    x = json.loads(line)
+                    d = done.setdefault((model, x["old_ts"], tuple(x["item"])), [False, 0])
+                    d[0] |= bool(x.get("accepted"))
+                    d[1] += 1
     current = None
     try:
         for bt in ORDER:
-            for model in MODELS:
+            for model in ([a.model] if a.model else MODELS):
                 items = plan[model][bt]
                 if not items:
                     continue
                 new_cap = CAP_THINK if bt[1] == "on" else CAP_PLAIN
                 for r in items:
+                    acc0, tried0 = done.get((model, r.get("ts"), tuple(item_key(r))), [False, 0])
+                    if acc0 or tried0 >= MAX_TRIES:
+                        continue
                     if time.time() > deadline:
                         log(deadline_reached=True, left_from=f"{model} {bt}")
                         return
                     if current != model:
+                        subprocess.run([str(bench2.LMS), "unload", "--all"], capture_output=True)
+                        if not ready(deadline):
+                            log(deadline_reached=True, left_from=f"{model} {bt}")
+                            return
                         load(model)
                         current = model
-                    for k in range(MAX_TRIES):
-                        if time.time() > deadline or not wait_ac(deadline):
+                    for k in range(tried0, MAX_TRIES):
+                        if time.time() > deadline or not ready(deadline):
                             break
+                        t_before = gpu_temp()
                         body, score = build(r, new_cap)
                         data, p = bench2.call(body)
+                        p["gpu_temp_before_c"] = t_before
+                        p["gpu_temp_max_c"] = max((s["gpu_temp_c"] for t, s in PW.samples if t >= time.time() - p["wall_s"]
+                                                   and s.get("gpu_temp_c")), default=None)
                         toks = (data.get("usage") or {}).get("completion_tokens") or 0
                         accepted = toks > OLD_CAP[bt]
                         meta = {"model": model, "mtp": "on" if MODELS[model][1] else "off", "config": "cap_rerun",
@@ -237,13 +314,17 @@ def main() -> None:
                                 "lang": r.get("lang"), "cap_old": OLD_CAP[bt], "cap_new": new_cap, "try": k,
                                 "accepted": accepted, "old_auto_ok": r.get("auto_ok"), "old_ts": r.get("ts")}
                         bench2.record(bt[0], meta, data, p, score(data))
+                        rested = rest(p["wall_s"])
+                        log(rested_s=round(rested), gpu_c=gpu_temp())
                         if accepted:
                             break
     except Unsafe as e:
         log(stopped=str(e))
     finally:
-        bench2.MODEL, bench2.MODEL_BYTES = "qwen3.8-27b", MODELS["qwen3.8-27b"][0]
-        bench2.lms_load()
+        # Leave the Mac idle: no model kept in memory (a loaded 27B holds ~14 GB and pushed the system into swap)
+        subprocess.run([str(bench2.LMS), "unload", "--all"], capture_output=True)
+        if PW:
+            PW.close()
         log(end=True, **bench2.mem())
 
 

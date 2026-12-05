@@ -6,14 +6,14 @@
    "n": 21
   },
   "Battery · High Power": {
-   "mean": 20.1,
-   "ci95": 1.4,
-   "n": 5
+   "mean": 21.6,
+   "ci95": 1.6,
+   "n": 10
   },
   "Plugged in · High Power": {
    "mean": 24.1,
    "ci95": 0.3,
-   "n": 852
+   "n": 946
   }
  },
  "Prompt processing, tokens/s": {

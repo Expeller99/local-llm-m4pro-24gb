@@ -768,6 +768,9 @@ head*), поэтому 9B всегда работает без MTP. Честно
 """)
 code("""
 dm = load_all(with_9b=True)
+# Accuracy does not depend on background CPU load: quality rows keep requests from interference windows
+# (those windows matter only for speed); invalid loads are still dropped.
+dq = dm[dm.load_valid.astype(bool) & dm.power_condition.eq("ac_highpower")].copy()
 dm = dm[dm.load_valid.astype(bool) & ~dm.interfered & dm.power_condition.eq("ac_highpower")].copy()
 M27, M9 = "qwen3.8-27b", "qwen3.5-9b"
 NAME = {M27: "27B", M9: "9B"}
@@ -824,7 +827,10 @@ for i, (m, g) in enumerate(pf.groupby("model")):
     t.columns = ["mean", "n", "lo", "hi"]
     col = PAL[0] if m == M27 else PAL[2]
     ax.plot(t.index, t["mean"], marker="o", color=col, linewidth=2, markersize=8, markeredgecolor=SURF, markeredgewidth=2, label=NAME[m])
-    ax.fill_between(t.index, t["lo"].fillna(t["mean"]), t["hi"].fillna(t["mean"]), color=col, alpha=0.15, linewidth=0)
+    # CI band only over the fixed-size series (prefill_sizes, ≥ 2 requests of the same length); the long-document
+    # points are single requests of different lengths, and pooling them into one bucket would draw a false band
+    band = t[(t.n >= 2) & (t.index <= 16384)]
+    ax.fill_between(band.index, band["lo"].fillna(band["mean"]), band["hi"].fillna(band["mean"]), color=col, alpha=0.15, linewidth=0)
     last = t.iloc[-1]
     ax.annotate(f"{last['mean']:.0f}", (t.index[-1], last["mean"]), xytext=(6, 0), textcoords="offset points", va="center", fontsize=9, color=INK)
 log_axis(ax, "x", ticks=[512, 2048, 8192, 32768, 131072], base=2)
@@ -839,12 +845,16 @@ md("""
 Обе модели отвечали на **одинаковые** вопросы с одинаковыми лимитами токенов, поэтому сравнение парное: тест Макнемара
 (точный биномиальный) по вопросам, где модели разошлись, с поправкой Холма на число наборов. Ответ, обрезанный лимитом,
 засчитан как ошибка; доля обрезанных показана отдельно, потому что 9B с thinking рассуждает дольше и чаще упирается в лимит.
+Где перепрогон с большим лимитом закрыл все обрезанные ответы (раздел 16.7), здесь уже цифры с большим лимитом
+(столбец «лимит»): нерешённые ответы засчитаны как ошибки.
 """)
 code("""
-QB = ["gsm8k", "mmlu", "mmlu_ru", "mmlu_pro", "humaneval", "ifeval_ru", "niah", "structured", "tools_multiturn", "tools", "quality", "thinking"]
-KEYS = ["q", "case", "round", "i", "turn", "kind", "depth", "target_tokens", "mode", "task", "test", "thinking", "expected"]
-qq = dm[dm.block.isin(QB) & dm.auto_ok.notna()].copy()
-qq["setting"] = np.where(qq.block.isin(["gsm8k", "mmlu_pro"]), "thinking " + qq.thinking.fillna("off").astype(str), "")
+QB = ["gsm8k", "mmlu", "mmlu_ru", "mmlu_pro", "humaneval", "ifeval_ru", "niah", "structured", "tools_multiturn", "tools", "quality", "thinking", "mgsm"]
+KEYS = ["q", "lang", "case", "round", "i", "turn", "kind", "depth", "target_tokens", "mode", "task", "test", "thinking", "expected"]
+qq = dq[dq.block.isin(QB) & dq.auto_ok.notna()].copy()
+qq = qq[~(qq.block.eq("mgsm") & qq.model.eq(M27) & qq.mtp.ne("on"))]  # 27B MGSM: the everyday load with MTP
+qq["setting"] = np.where(qq.block.isin(["gsm8k", "mmlu_pro"]), "thinking " + qq.thinking.fillna("off").astype(str),
+                         np.where(qq.block.eq("mgsm"), qq.lang.astype(str), ""))
 qq["key"] = qq[[k for k in KEYS if k in qq]].astype(str).agg("|".join, axis=1)
 rows = []
 for (blk, st), g in qq.groupby(["block", "setting"]):
@@ -860,6 +870,17 @@ for (blk, st), g in qq.groupby(["block", "setting"]):
                  "p_mcnemar": stats.binomtest(min(b, c), b + c, 0.5).pvalue if b + c else 1.0,
                  "обрезано 27B": tr.get(M27, np.nan), "обрезано 9B": tr.get(M9, np.nan)})
 cmp_q = pd.DataFrame(rows).set_index("набор")
+# Sets closed by the token-cap re-run (section 16.7): large-cap numbers, unresolved answers counted as errors
+qv = S.quality_view(K)
+for st in qv.index[qv["лимит"].eq("большой")]:
+    if st in cmp_q.index:
+        n = int(cmp_q.loc[st, "пар"])
+        for m in ("27B", "9B"):
+            cmp_q.loc[st, m] = qv.loc[st, m]
+            cmp_q.loc[st, [f"{m}_lo", f"{m}_hi"]] = wilson(int(round(qv.loc[st, m] * n)), n)
+        cmp_q.loc[st, ["только 27B", "только 9B"]] = qv.loc[st, ["только 27B", "только 9B"]].values
+        cmp_q.loc[st, "p_mcnemar"] = qv.loc[st, "p"]
+cmp_q["лимит"] = qv["лимит"].reindex(cmp_q.index).fillna("исходный")
 cmp_q["p_holm"] = holm(cmp_q.p_mcnemar)
 display(cmp_q.round(3))
 
@@ -934,7 +955,7 @@ if len(pw):
         header(fig, "Энергия на токен при генерации", "ответ 600 токенов; точка — запрос, черта — среднее, линия — 95% CI"); show(fig)
 else:
     print("Блок power ещё не прогнан (results/bench5.jsonl, results/qwen3.5-9b/bench5.jsonl)")
-mg = dm[dm.block.eq("mgsm")] if "lang" in dm else dm.iloc[0:0]
+mg = dq[dq.block.eq("mgsm") & ~(dq.model.eq(M27) & dq.mtp.ne("on"))] if "lang" in dq else dq.iloc[0:0]
 if len(mg):
     display(rate_table(mg, ["model", "lang"]).rename(index=NAME, level=0))
     for m, g in mg.groupby("model"):
@@ -1008,6 +1029,8 @@ md("""
 def main() -> None:
     nb = {"cells": [], "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
                                     "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5}
+    import nb_story  # reader-facing layer: summary, "what it means" after each section, recommendations
+    CELLS[:] = nb_story.weave(CELLS)
     for i, (kind, src) in enumerate(CELLS):
         cell = {"cell_type": kind, "id": f"c{i:02d}", "metadata": {}, "source": src}
         if kind == "code":

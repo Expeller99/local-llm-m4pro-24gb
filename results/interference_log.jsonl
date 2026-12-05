@@ -30,3 +30,5 @@
 {"event":"end","ts":"2026-12-03T11:48:00","what":"main session: plots.py render"}
 {"event":"start","ts":"2026-12-03T15:41:00","what":"main session: bench6 dry-run + rescoring of stored answers (json only, <2 s CPU)"}
 {"event":"end","ts":"2026-12-03T15:44:00","what":"main session: bench6 dry-run + rescoring"}
+{"event":"start","ts":"2026-12-03T17:15:00","what":"main session: notebook builds/executions, README and plots.py renders (nice 19, no benchmark running)"}
+{"event":"end","ts":"2026-12-03T17:21:44","what":"main session: notebook/README/plots"}

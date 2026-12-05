@@ -132,11 +132,10 @@ def main() -> None:
 
 
 # ----------------------------------------------------------------------------- 27B vs 9B
-SETS = [("gsm8k", "thinking off", "GSM8K"), ("gsm8k", "thinking on", "GSM8K · thinking"), ("mmlu", "", "MMLU"),
-        ("mmlu_ru", "", "MMLU (Russian)"), ("mmlu_pro", "thinking off", "MMLU-Pro"),
-        ("mmlu_pro", "thinking on", "MMLU-Pro · thinking"), ("humaneval", "", "HumanEval"),
-        ("ifeval_ru", "", "IFEval-style (Russian)"), ("tools_multiturn", "", "Multi-turn tool calls")]
-KEYS = ["q", "case", "round", "i", "turn", "kind", "depth", "target_tokens", "mode", "task", "test", "thinking", "expected"]
+SETS = [("gsm8k · thinking off", "GSM8K"), ("gsm8k · thinking on", "GSM8K · thinking"), ("mgsm · en", "MGSM English"),
+        ("mgsm · ru", "MGSM Russian"), ("mmlu", "MMLU"), ("mmlu_ru", "MMLU (Russian)"),
+        ("mmlu_pro · thinking off", "MMLU-Pro"), ("mmlu_pro · thinking on", "MMLU-Pro · thinking"), ("humaneval", "HumanEval"),
+        ("ifeval_ru", "IFEval-style (Russian)"), ("tools_multiturn", "Multi-turn tool calls")]
 M27, M9 = "qwen3.8-27b", "qwen3.5-9b"
 
 
@@ -158,17 +157,22 @@ def compare_data() -> dict:
         out["decode_tps"][cfg] = ci(list(g[g.kind.eq("decode")].decode_tps))
         out["prefill_tps"][cfg] = ci(list(g[g.kind.eq("prefill")].prefill_tps))
         out["decode_j_tok"][cfg] = ci(list(g[g.kind.eq("decode")].j_tok))
-    # Accuracy: pairs of the same question answered by both models; truncated answers count as wrong.
-    qq = d[d.auto_ok.notna()].copy()
-    qq["setting"] = np.where(qq.block.isin(["gsm8k", "mmlu_pro"]), "thinking " + qq.thinking.fillna("off").astype(str), "")
-    qq["key"] = qq[[k for k in KEYS if k in qq]].astype(str).agg("|".join, axis=1)
+    # Accuracy: the notebook's own table (nb_summary.quality_view, section 16.7): pairs of the same question, invalid
+    # loads dropped; a subset switches to the large-cap re-run (bench6.py) only once every truncated answer was re-run.
+    import nb_summary as S
+    v = S.quality_view(S.collect(h.load_all(with_9b=True)))
     acc = []
-    for blk, st, label in SETS:
-        g = qq[qq.block.eq(blk) & qq.setting.eq(st)]
-        p = g.pivot_table(index="key", columns="model", values="auto_ok", aggfunc="first").dropna()
-        b = int(((p[M27] == 1) & (p[M9] == 0)).sum()); c = int(((p[M27] == 0) & (p[M9] == 1)).sum())
-        acc.append({"set": label, "n": len(p), "27B": float(p[M27].mean()), "9B": float(p[M9].mean()),
-                    "p_mcnemar": float(stats.binomtest(min(b, c), b + c, 0.5).pvalue) if b + c else 1.0})
+    for st, label in SETS:
+        if st in v.index:
+            r = v.loc[st]
+            acc.append({"set": label + (" · large cap" if r["лимит"] == "большой" else ""), "n": int(r["пар"]),
+                        "27B": float(r["27B"]), "9B": float(r["9B"]), "p_mcnemar": float(r["p"]),
+                        "p_holm": float(r["p_holm"]), "only_27B": int(r["только 27B"]), "only_9B": int(r["только 9B"])})
+    base = v[~v.index.str.contains("thinking on")]
+    b, c = int(base["только 27B"].sum()), int(base["только 9B"].sum())
+    out["pooled_no_thinking"] = {"subsets": len(base), "only_27B": b, "only_9B": c,
+                                 "p_mcnemar": float(stats.binomtest(min(b, c), b + c, 0.5).pvalue),
+                                 "ahead_27B": int((v["27B"] > v["9B"]).sum()), "of": len(v)}
     out["accuracy"] = acc
     return out
 
@@ -178,7 +182,7 @@ def compare_chart() -> None:
     c27, c9 = "#257de0", "#00b894"  # blue/aqua: validated pair (notebook palette, CVD ΔE ≥ 10)
     for theme, k in THEMES.items():
         c27t = k["bar"]
-        fig = plt.figure(figsize=(11, 7.4), facecolor=k["surf"])
+        fig = plt.figure(figsize=(12, 7.8), facecolor=k["surf"])
         gs = fig.add_gridspec(2, 3, height_ratios=[1, 1.9], hspace=0.55, wspace=0.55)
         cfgs = [("27B MTP", "27B · MTP on", c27t, None), ("27B", "27B · MTP off", c27t, "////"), ("9B", "9B", c9, None)]
         for col, (key, title, fmt) in enumerate((("decode_tps", "Generation, tokens/s", "{:.1f}"),
@@ -210,12 +214,14 @@ def compare_chart() -> None:
                        label="Qwen3.8-27B" if yi == y[0] else None)
             ax.scatter([a["9B"]], [yi], s=70, color=c9, edgecolor=k["surf"], linewidth=1.5, zorder=3,
                        label="Qwen3.5-9B" if yi == y[0] else None)
-            ax.annotate(f"{a['27B']:.0%} vs {a['9B']:.0%}   n={a['n']}", xy=(1, yi), xycoords=("axes fraction", "data"),
-                        xytext=(10, 0), textcoords="offset points", va="center", fontsize=9.5, color=k["ink"])
-        ax.set_yticks(y, [a["set"] for a in acc], color=k["ink"], fontsize=10)
+            sig = a["p_mcnemar"] < 0.05
+            ax.annotate(f"{a['27B']:.0%} vs {a['9B']:.0%}   p = {a['p_mcnemar']:.2g}   n = {a['n']}", xy=(1, yi),
+                        xycoords=("axes fraction", "data"), xytext=(10, 0), textcoords="offset points", va="center",
+                        fontsize=9.5, color=k["ink"] if sig else k["ink2"], fontweight="bold" if sig else "normal")
+        ax.set_yticks(y, [a["set"].replace(" · large cap", "") for a in acc], color=k["ink"], fontsize=10)
         ax.set_xlim(0.3, 1.02)
         ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.0%}"))
-        ax.set_title("Accuracy on the same questions (truncated answers count as wrong)", loc="left",
+        ax.set_title("Accuracy on the same questions · bold: paired McNemar p < 0.05", loc="left",
                      color=k["ink"], fontsize=11, fontweight="bold")
         ax.tick_params(axis="x", colors=k["ink2"], labelsize=8.5); ax.tick_params(axis="y", length=0)
         ax.grid(axis="x", color=k["grid"], linewidth=0.8); ax.set_axisbelow(True)
@@ -228,7 +234,10 @@ def compare_chart() -> None:
                      fontsize=14, fontweight="bold")
         fig.text(0.01, 0.925, "Top: 600-token answers and 8k-token prompts, same session, plugged in, n=3 each, mean with 95% CI · "
                  "energy = whole Mac (macmon system watts)", color=k["ink2"], fontsize=9.5)
-        fig.subplots_adjust(left=0.16, right=0.86, top=0.85, bottom=0.06)
+        fig.text(0.01, 0.02, "Bottom: answers that hit the original token cap were re-run with a 8k/16k cap; an answer still "
+                 "unresolved after 3 tries counts as wrong. No single subset survives Holm correction.",
+                 color=k["ink2"], fontsize=9)
+        fig.subplots_adjust(left=0.19, right=0.78, top=0.85, bottom=0.09)
         fig.savefig(OUT / f"models_{theme}.png", dpi=160, facecolor=k["surf"])
         plt.close(fig)
     (OUT / "models.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))
