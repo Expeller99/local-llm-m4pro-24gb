@@ -6,3 +6,4 @@ __pycache__/
 .venv/
 PLAN_*.md
 make_readme.py
+_archive/

@@ -6,7 +6,7 @@ ram_gb: 24
 iogpu.wired_limit_mb: 0 (0 = macOS default)
 macos: 27.2.1 (26B131)
 lm_studio: 0.4.29+2
-llama.cpp backend: llama.cpp-mac-arm64-apple-metal-advsimd-2.84.0 (из пути запущенного llama-server)
+llama.cpp backend: llama.cpp-mac-arm64-apple-metal-advsimd-2.84.0 (from the path of the running llama-server)
 openclaw: OpenClaw 2026.11.5 (76cbb32)
 model: unsloth/Qwen3.8-27B-GGUF Qwen3.8-27B-UD-IQ4_XS.gguf (14,352,911,264 bytes, sha256 4b194b34ecec99fdfb74caef84445ccd01c987de87d96ae8ca50dc434b4b0a38)
 
