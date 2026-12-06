@@ -28,7 +28,7 @@ import bench2
 
 HERE = Path(__file__).resolve().parents[1]  # repository root (this script lives in bench/)
 OUT = HERE / "results" / "blackbox.jsonl"
-SCRIPTS = ("bench.py", "bench2.py", "bench3.py", "bench4.py", "bench5.py", "bench6.py", "run_9b.py",
+SCRIPTS = ("bench.py", "bench2.py", "bench3.py", "bench4.py", "bench5.py", "bench6.py", "run_9b.py", "suite.py",
            "ctx_boundary_cli.py", "slots_test.py", "jupyter-nbconvert")
 
 

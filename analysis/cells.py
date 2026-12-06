@@ -81,7 +81,7 @@ header(fig, L("Рисунок 1. Скорость генерации и пото
        L("точка — запрос, черта — среднее, линия — 95% ДИ; пунктир — 273 ГБ/с ÷ размер файла модели",
          "dot = request, tick = mean, line = 95% CI; dashed = 273 GB/s ÷ model file size"))
 show(fig)
-t = describe(dec.assign(cfg=dec.cfg.map(cfg_name)), ["cfg", "block"], "decode_tps")[["n", "mean", "ci95_lo", "ci95_hi", "cv_%"]]
+t = describe(dec.assign(cfg=dec.cfg.map(cfg_name), block=dec.block.map(block_name)), ["cfg", "block"], "decode_tps")[["n", "mean", "ci95_lo", "ci95_hi", "cv_%"]]
 plain = dec[dec.block.eq("llamabench") & ~dec.mtp_on].groupby("model").decode_tps.mean()
 t2 = pd.DataFrame({L("размер файла, ГБ", "file size, GB"): [S.SIZE_GB[m] for m in plain.index],
                    L("потолок, ток/с", "ceiling, tok/s"): [S.BW / S.SIZE_GB[m] for m in plain.index],
@@ -271,7 +271,7 @@ de = SPEED[SPEED.block.eq("determinism")]
 rows = []
 for mdl, s in de.groupby("model"):
     for mtp, x in s.groupby(s.mtp.fillna("—")):
-        rows.append({L("модель", "model"): MN[mdl], "MTP": mtp, L("запусков", "runs"): len(x),
+        rows.append({L("модель", "model"): MN[mdl], "MTP": L({"on": "вкл.", "off": "выкл."}.get(mtp, mtp), mtp), L("запусков", "runs"): len(x),
                      L("разных ответов", "distinct answers"): x.output_md5.nunique()})
     on, off = set(s[s.mtp.eq("on")].output_md5), set(s[s.mtp.eq("off")].output_md5)
     print(L(f"{MN[mdl]}: ответ с MTP и без MTP {'совпадает побайтно' if on & off else 'различается'}",
@@ -353,10 +353,10 @@ rows = []
 for (mdl, block), s in ab.groupby(["model", "block"]):
     if s["round"].nunique() == 2 and s.variant.nunique() > 1:
         a = sm.stats.anova_lm(smf.ols("decode_tps ~ C(variant) + C(round)", data=s).fit(), typ=2)
-        rows.append({L("модель", "model"): MN[mdl], L("блок", "block"): block, "n": len(s),
+        rows.append({L("модель", "model"): MN[mdl], L("тест", "test"): block_name(block), "n": len(s),
                      L("F (раунд)", "F (round)"): a.loc["C(round)", "F"], L("p (раунд)", "p (round)"): a.loc["C(round)", "PR(>F)"],
                      L("p (вариант)", "p (variant)"): a.loc["C(variant)", "PR(>F)"]})
-t = pd.DataFrame(rows).set_index([L("модель", "model"), L("блок", "block")])
+t = pd.DataFrame(rows).set_index([L("модель", "model"), L("тест", "test")])
 table(t, 4)
 """)
 
@@ -597,15 +597,15 @@ rows = []
 for (mdl, block), s in SPEED[SPEED.decode_tps.notna() & (SPEED.completion_tokens >= 50)].groupby(["model", "block"]):
     if len(s) >= 3:
         sd = s.decode_tps.std(ddof=1)
-        rows.append({L("модель", "model"): MN[mdl], L("блок", "block"): block, L("метрика", "metric"): L("генерация, ток/с", "decode, tok/s"),
+        rows.append({L("модель", "model"): MN[mdl], L("тест", "test"): block_name(block), L("метрика", "metric"): L("генерация, ток/с", "decode, tok/s"),
                      "n": len(s), "mean": s.decode_tps.mean(), "sd": sd, L("полуширина 95% ДИ", "95% CI half-width"): ci_mean(s.decode_tps)[0] - ci_mean(s.decode_tps)[1],
                      "MDE": (za + zb) * sd * np.sqrt(2 / len(s))})
 for (mdl, st), s in K["q"].groupby(["model", "set"]):
     k, n = int(s.auto_ok.astype(bool).sum()), len(s); p = k / n; lo, hi = wilson(k, n)
-    rows.append({L("модель", "model"): MN[mdl], L("блок", "block"): st, L("метрика", "metric"): L("доля верных", "accuracy"), "n": n, "mean": p,
+    rows.append({L("модель", "model"): MN[mdl], L("тест", "test"): block_name(st), L("метрика", "metric"): L("доля верных", "accuracy"), "n": n, "mean": p,
                  "sd": np.sqrt(p * (1 - p)), L("полуширина 95% ДИ", "95% CI half-width"): (hi - lo) / 2,
                  "MDE": (za + zb) * np.sqrt(2 * max(p * (1 - p), 0.05) / n)})
-table(pd.DataFrame(rows).set_index([L("модель", "model"), L("блок", "block"), L("метрика", "metric")]), 3)
+table(pd.DataFrame(rows).set_index([L("модель", "model"), L("тест", "test"), L("метрика", "metric")]), 3)
 """)
 
 cell("official", """
@@ -620,7 +620,7 @@ for st, bench in key.items():
         if c is not None:
             lo, hi = wilson(int(round(c["нижняя граница"] * c["n"])), int(c["n"]))
             rows.append({L("модель", "model"): MN[mdl], L("набор", "set"): L("MMLU-Pro с рассуждениями", "MMLU-Pro with thinking"),
-                         "n": int(c["n"]), L("наш результат", "our result"): c["нижняя граница"], L("95% ДИ Уилсона", "95% Wilson CI"): f"{lo:.2f}–{hi:.2f}",
+                         "n": int(c["n"]), L("результат исследования", "this study"): c["нижняя граница"], L("95% ДИ Уилсона", "95% Wilson CI"): f"{lo:.2f}–{hi:.2f}",
                          L("официально", "official"): float(r.score.iloc[0]) / 100 if len(r) else np.nan})
 table(pd.DataFrame(rows).set_index([L("модель", "model"), L("набор", "set")]), 3)
 show_ref = ref[["model", "benchmark", "variant", "score", "mode"]].copy()

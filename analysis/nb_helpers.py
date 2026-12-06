@@ -397,6 +397,43 @@ def cfg_name(c: str) -> str:
     return CFG.get(c, (c, c))[0 if LANG == "ru" else 1]
 
 
+# Test blocks (Section 3.3) as the reader sees them: internal name -> (Russian, English).
+BLOCK = {
+    "decode_repeat": ("одна задача, 10 повторов", "one task, 10 repeats"),
+    "decode_length": ("разная длина ответа", "different answer lengths"),
+    "llamabench": ("методика llama-bench", "llama-bench method"),
+    "prefill_sizes": ("длина промпта 0.5–16 тыс.", "prompt length 0.5–16k"),
+    "memory": ("загрузка весов: mmap / RAM", "weight loading: mmap / RAM"),
+    "ctx": ("размер окна контекста", "context window size"),
+    "batch": ("размер пакета 256 / 1024", "batch size 256 / 1024"),
+    "engine": ("размер пакета 512 / 2048", "batch size 512 / 2048"),
+    "engine_fa_off": ("flash attention вкл. / выкл.", "flash attention on / off"),
+    "kv_quant": ("KV-кэш f16 / q8", "KV cache f16 / q8"),
+    "offload": ("выгрузка на CPU", "CPU offload"),
+    "load_path": ("загрузка: CLI / SDK", "loading: CLI / SDK"),
+    "ctx_boundary_cli": ("потолок контекста", "context ceiling"),
+    "ctx_boundary": ("потолок контекста (SDK)", "context ceiling (SDK)"),
+    "mtp_prefill": ("MTP вкл. / выкл.", "MTP on / off"),
+    "mtp_tune": ("длина черновика MTP", "MTP draft length"),
+    "prefix_reuse": ("кэш промпта", "prompt cache"),
+    "prefix_cache": ("кэш промпта (пилот)", "prompt cache (pilot)"),
+    "sustained": ("длительная нагрузка", "sustained load"),
+    "determinism": ("детерминизм", "determinism"),
+    "power": ("энергия", "energy"),
+    "parallel": ("два параллельных запроса", "two parallel requests"),
+    "first_decode": ("пилот: генерация", "pilot: decode"), "first_prefill": ("пилот: чтение промпта", "pilot: prefill"),
+    "first_thinking": ("пилот: рассуждения", "pilot: thinking"), "first_tools": ("пилот: инструменты", "pilot: tools"),
+}
+
+
+def block_name(b) -> str:
+    """Readable name of a test block (or of a quality set) in the notebook's language."""
+    import nb_summary as _S
+    if b in BLOCK:
+        return BLOCK[b][0 if LANG == "ru" else 1]
+    return (_S.LABEL if LANG == "ru" else _S.LABEL_EN).get(b, b)
+
+
 # Column and index names shown in tables: internal name -> (Russian, English).
 COLS = {
     "n": ("n", "n"), "mean": ("среднее", "mean"), "sd": ("ст. откл.", "SD"), "median": ("медиана", "median"),
@@ -404,7 +441,7 @@ COLS = {
     "q1": ("Q1", "Q1"), "q3": ("Q3", "Q3"), "min": ("мин.", "min"), "max": ("макс.", "max"), "cv_%": ("CV, %", "CV, %"),
     "correct": ("верно", "correct"), "rate": ("доля верных", "accuracy"),
     "wilson_lo": ("ДИ Уилсона: от", "Wilson CI: low"), "wilson_hi": ("ДИ Уилсона: до", "Wilson CI: high"),
-    "model": ("модель", "model"), "block": ("блок", "block"), "variant": ("вариант", "variant"),
+    "model": ("модель", "model"), "block": ("тест", "test"), "variant": ("вариант", "variant"),
     "kind": ("тип запроса", "request type"), "power_condition": ("условие питания", "power condition"),
     "config": ("конфигурация", "configuration"), "cfg": ("конфигурация", "configuration"),
     "target_tokens": ("целевая длина, токенов", "target length, tokens"), "attempt": ("попытка", "attempt"),
@@ -422,6 +459,8 @@ COLS = {
     "cohens_d": ("d Коэна", "Cohen's d"), "diff_A-B": ("разница A−B", "difference A−B"),
     "diff_ci95_lo": ("ДИ разницы: от", "diff. CI: low"), "diff_ci95_hi": ("ДИ разницы: до", "diff. CI: high"),
     "ratio_A/B": ("A / B", "A / B"), "mean_A": ("среднее A", "mean A"), "mean_B": ("среднее B", "mean B"),
+    "sum_sq": ("сумма квадратов", "sum of squares"), "df": ("степеней свободы", "df"), "PR(>F)": ("p", "p"),
+    "on": ("вкл.", "on"), "off": ("выкл.", "off"),
     "n_A": ("n A", "n A"), "n_B": ("n B", "n B"), "welch_t": ("t (Уэлч)", "t (Welch)"), "A": ("A", "A"), "B": ("B", "B"),
 }
 
@@ -431,6 +470,8 @@ def tr_cols(df: pd.DataFrame) -> pd.DataFrame:
     k = 0 if LANG == "ru" else 1
     f = lambda c: COLS[c][k] if isinstance(c, str) and c in COLS else c
     out = df.rename(columns=f)
+    if isinstance(out.columns.name, str):
+        out.columns.name = f(out.columns.name)
     names = [f(n) for n in out.index.names]
     out.index = out.index.rename(names if isinstance(out.index, pd.MultiIndex) else names[0])
     return out

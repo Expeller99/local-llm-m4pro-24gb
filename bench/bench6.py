@@ -138,7 +138,7 @@ def build(r: dict, cap: int) -> tuple[dict, callable]:
     if b == "structured":
         import re
         body = chat("Из расшифровки выпиши все задачи: task, owner, due. Только JSON.\n\n" + TRANSCRIPT, max_tokens=cap)
-        if r["i"] % 2 == 0:
+        if r["i"] % 2 == 0 and bench4.JSON_SCHEMA:
             body["response_format"] = {"type": "json_schema",
                                        "json_schema": {"name": "tasks", "strict": True, "schema": bench4.TASKS_SCHEMA}}
 
@@ -178,20 +178,27 @@ def cut_items(model: str) -> dict[tuple, list[dict]]:
 
 
 # ----------------------------------------------------------------------------- run
+CTX = 32768  # context of the original runs; bench/suite.py sets the model's own from bench/models.toml
+
+
+def load_args(model: str) -> list[str]:
+    """`lms` arguments of the original load: 27B as bench4.reload(True); 9B as run_9b.py (no MTP flag at all).
+    bench/suite.py replaces this with the registry's everyday load of the model under test."""
+    flags = ["--speculative-draft-mtp"] if MODELS[model][1] else []
+    return ["load", model, "-c", str(CTX), "--gpu", "max", "--parallel", "1", *flags, "-y"]
+
+
 def load(model: str) -> None:
     bench2.MODEL, bench2.MODEL_BYTES = model, MODELS[model][0]
     bench2.OUT = MODELS[model][3]
-    # the exact flags of the original runs: 27B as bench4.reload(True); 9B as run_9b.py (no MTP flag at all)
-    flags = ["--speculative-draft-mtp"] if MODELS[model][1] else []
     subprocess.run([str(bench2.LMS), "server", "start"], capture_output=True)  # not running after a reboot
     subprocess.run([str(bench2.LMS), "unload", "--all"], capture_output=True)
-    subprocess.run([str(bench2.LMS), "load", model, "-c", "32768", "--gpu", "max", "--parallel", "1", *flags, "-y"],
-                   capture_output=True)
+    subprocess.run([str(bench2.LMS), *load_args(model)], capture_output=True)
     time.sleep(3)
     ps = json.loads(subprocess.run([str(bench2.LMS), "ps", "--json"], capture_output=True, text=True).stdout or "[]")
     got = [(m.get("modelKey"), m.get("contextLength"), m.get("parallel")) for m in ps]
     log(loaded=got)
-    if len(got) != 1 or got[0][1] != 32768 or (got[0][2] not in (1, None)):
+    if len(got) != 1 or got[0][1] != CTX or (got[0][2] not in (1, None)):
         raise RuntimeError(f"unexpected load {got}")
     bench2.call(chat("Привет", max_tokens=8))  # warm-up, not recorded
 
@@ -249,10 +256,11 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--start-at", default=None)
     ap.add_argument("--deadline", default="23:15")
+    ap.add_argument("--hours", type=float, default=None, help="stop after this many hours (overrides --deadline)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--model", choices=list(MODELS), default=None, help="run only this model (default: both, per set)")
     a = ap.parse_args()
-    deadline = at(a.deadline)
+    deadline = time.time() + a.hours * 3600 if a.hours else at(a.deadline)
     plan = {m: cut_items(m) for m in MODELS}
     log(plan={m: {f"{b}/{t}": len(v) for (b, t), v in p.items()} for m, p in plan.items()})
     if a.dry_run:

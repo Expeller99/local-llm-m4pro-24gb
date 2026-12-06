@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Run the same benchmark suite as for Qwen3.8-27B on a second model (default: Qwen3.5-9B Q4_K_M).
 
+Kept as the exact script of the paper's 9B run. For any other model use bench/suite.py <key> (registry:
+bench/models.toml), which generalises this file.
+
 Reuses bench.py, bench2.py, bench3.py and bench4.py unchanged: only the model key, the model size
 (for the bandwidth estimate) and the output folder are swapped at import time. Every row gets a
 "model" field. Output goes to results/<model>/ so the 27B files are never touched.

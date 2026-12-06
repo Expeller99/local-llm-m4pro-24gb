@@ -56,6 +56,9 @@ def load_set(name: str) -> list[dict]:
     return [json.loads(l) for l in f.read_text().splitlines() if l.strip()] if f.exists() else []
 
 
+SPEC_MODES = (True, False)  # speculative decoding on and off; bench/suite.py sets (False,) for a model without it
+
+
 def reload(mtp: bool, parallel: int = 1) -> None:
     subprocess.run([str(bench2.LMS), "unload", "--all"], capture_output=True)
     subprocess.run([str(bench2.LMS), "load", bench2.MODEL, "-c", "32768", "--gpu", "max", "--parallel", str(parallel),
@@ -68,7 +71,7 @@ LONG = "Напиши подробное эссе о роли центральн�
 
 
 def b_llamabench() -> None:
-    for mtp in (True, False):
+    for mtp in SPEC_MODES:
         reload(mtp)
         call(chat("Привет", max_tokens=8))  # warm-up, not recorded
         tag = "on" if mtp else "off"
@@ -84,8 +87,8 @@ def b_llamabench() -> None:
 
 
 def b_determinism() -> None:
-    greedy = {"temperature": 0.0, "top_k": 1, "top_p": 1.0, "seed": 1, "reasoning_effort": "none"}
-    for mtp in (True, False):
+    greedy = {"temperature": 0.0, "top_k": 1, "top_p": 1.0, "seed": 1, "_thinking": "off"}  # off = reasoning_effort none
+    for mtp in SPEC_MODES:
         reload(mtp)
         for i in range(5):
             data, p = call(chat(LESSON, mode=greedy, max_tokens=200, fresh=False))
@@ -111,6 +114,8 @@ def same_number(a: str | None, b: str) -> bool:
 def b_gsm8k() -> None:
     qs = load_set("gsm8k")
     for mode_name, mode, cap, items in (("off", NON_THINKING, 700, qs), ("on", THINKING, 3500, qs[:30])):
+        if mode_name not in bench2.THINK_RUNS:
+            continue
         for j, q in enumerate(items):
             gold = q["answer"].split("####")[-1].strip().replace(",", "")
             prompt = q["question"] + "\n\nSolve step by step. End with a line 'Answer: <number>'."
@@ -245,6 +250,8 @@ def b_mmlu_pro() -> None:
     qs = load_set("mmlu_pro")
     pat = r"(?<![A-Za-z])([A-J])(?![A-Za-z])"
     for mode_name, mode, cap, items in (("off", NON_THINKING, 8, qs), ("on", THINKING, 4000, qs[:30])):
+        if mode_name not in bench2.THINK_RUNS:
+            continue
         for j, q in enumerate(items):
             opts = "\n".join(f"{LETTERS10[k]}. {o}" for k, o in enumerate(q["options"]))
             tail = ("Answer with a single letter and nothing else." if mode_name == "off"
@@ -306,11 +313,14 @@ TASKS_SCHEMA = {"type": "object", "properties": {"tasks": {"type": "array", "ite
     "required": ["task", "owner", "due"]}}}, "required": ["tasks"]}
 
 
+JSON_SCHEMA = True  # False for a model/engine without constrained output: every request is then free text
+
+
 def b_structured() -> None:
     """Task extraction: JSON-schema constrained output vs free text asking for JSON (alternating, 8 each)."""
     prompt = "Из расшифровки выпиши все задачи: task, owner, due. Только JSON.\n\n" + TRANSCRIPT
     for i in range(16):
-        constrained = i % 2 == 0
+        constrained = i % 2 == 0 and JSON_SCHEMA
         body = chat(prompt, max_tokens=700)
         if constrained:
             body["response_format"] = {"type": "json_schema",

@@ -1,0 +1,145 @@
+# Model registry: one entry per local model. Adding a model = adding one [models."<key>"] table here,
+# then running:   uv run -q --with lmstudio python bench/suite.py <key>
+# (check first:   python3 bench/suite.py <key> --dry-run)
+#
+# <key> is the LM Studio model key (`lms ls` shows it); results go to results/<key>/.
+# Everything not set in an entry is taken from [defaults]. Fields:
+#
+#   name             display name for tables and figures
+#   family           model family (for grouping in the analysis)
+#   arch             "dense" or "moe"
+#   params_b         total parameters, billions
+#   active_params_b  active parameters per token, billions (= params_b for dense). Used for the bandwidth estimate.
+#   quant            quantization label as in the file name (Q4_K_M, UD-IQ4_XS, 4bit, ...)
+#   engine           "llama.cpp" (GGUF) or "mlx"
+#   gguf             model file, relative to ~/.lmstudio/models (for MLX: the model folder)
+#   bytes            file size in bytes (ls -l); for a folder, the sum of the weight files
+#   sha256           optional; checked by --check (takes ~30 s for a 14 GB file)
+#   vision           true if the model takes images (an mmproj file is loaded too); not used by the suite yet
+#   reference        true for the two models of the paper; the time estimate for a new model is scaled from them
+#
+#   [load]           how the suite loads the model (lms load <key> -c <context> --gpu <gpu> --parallel <parallel> ...)
+#     context        everyday context window, tokens
+#     gpu            "max" or a ratio 0..1
+#     parallel       slots (1 = everyday single-user load)
+#     spec           speculative decoding: "none", "mtp" (MTP head inside the GGUF) or "draft" (a separate draft model)
+#     draft_model    LM Studio key of the draft model, for spec = "draft"
+#     extra_flags    any other `lms load` flags, as a list of strings
+#     ctx_probe_k    context sizes (in k tokens) tried by the context-ceiling stage
+#
+#   [thinking]       how reasoning ("thinking") is switched
+#     mode           "toggle" (can be switched off and on), "never" (no thinking mode), "always" (cannot be switched off)
+#     off / on       fields merged into the request body to switch thinking off / on.
+#                    LM Studio: { reasoning_effort = "none" }. llama.cpp server: { chat_template_kwargs = { enable_thinking = false } }
+#     off_prompt_suffix  text appended to the last user message when thinking is off (e.g. " /no_think" for Qwen3)
+#     answer_cap_floor   for mode = "always": the smallest max_tokens of a scored answer (MMLU asks for 5 tokens;
+#                        a model that must think first needs thousands). 0 = keep the suite's caps.
+#
+#   [sampling]       sampling for answers without / with thinking (from the model card)
+#
+#   [template]       chat-template quirks
+#     system_role    false if the template has no system role: the system text is put in front of the user message
+#     tools          false if the model cannot call tools: the tool blocks are skipped
+#     json_schema    false if constrained JSON (response_format json_schema) is not supported: only free-text JSON is asked
+#     strip_think    true if the reasoning comes back inside the answer as <think>...</think>: it is cut out before scoring
+#     notes          free text
+
+[defaults]
+arch = "dense"
+engine = "llama.cpp"
+vision = false
+reference = false
+
+[defaults.load]
+context = 32768
+gpu = "max"
+parallel = 1
+spec = "none"
+draft_model = ""
+extra_flags = []
+ctx_probe_k = [48, 64, 96, 128]
+
+[defaults.thinking]
+mode = "toggle"
+off = { reasoning_effort = "none" }
+on = {}
+off_prompt_suffix = ""
+answer_cap_floor = 0
+
+[defaults.sampling]
+non_thinking = { temperature = 0.7, top_p = 0.8, top_k = 20, presence_penalty = 1.5 }
+thinking = { temperature = 1.0, top_p = 0.95, top_k = 20, presence_penalty = 0.0 }
+
+[defaults.template]
+system_role = true
+tools = true
+json_schema = true
+strip_think = false
+notes = ""
+
+
+# ----------------------------------------------------------------------------- the two models of the paper
+# Their original rows stay where they are (results/ and results/qwen3.5-9b/); a new suite run of either one
+# writes to results/<key>/ and refuses to append to a folder that already has data unless --append is given.
+
+[models."qwen3.8-27b"]
+name = "Qwen3.8-27B"
+family = "qwen3.8"
+params_b = 27.0
+active_params_b = 27.0
+quant = "UD-IQ4_XS"
+gguf = "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ4_XS.gguf"
+bytes = 14_352_911_264
+sha256 = "4b194b34ecec99fdfb74caef84445ccd01c987de87d96ae8ca50dc434b4b0a38"
+reference = true
+legacy_results = "results"   # where the paper's rows of this model live (read-only)
+
+[models."qwen3.8-27b".load]
+spec = "mtp"
+ctx_probe_k = [36, 40, 44, 48]
+
+[models."qwen3.8-27b".template]
+notes = "Sampling from the Qwen3.8 model card. Thinking is switched by reasoning_effort in LM Studio."
+
+
+[models."qwen3.5-9b"]
+name = "Qwen3.5-9B"
+family = "qwen3.5"
+params_b = 9.0
+active_params_b = 9.0
+quant = "Q4_K_M"
+gguf = "unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf"
+bytes = 5_680_522_464
+reference = true
+legacy_results = "results/qwen3.5-9b"
+
+[models."qwen3.5-9b".load]
+spec = "none"   # LM Studio: "MTP speculative decoding requires a GGUF model with a bundled supported MTP head"
+
+[models."qwen3.5-9b".template]
+notes = "Run with the same sampling as the 27B (run_9b.py did the same)."
+
+
+# ----------------------------------------------------------------------------- template for a new model
+# Copy, uncomment, fill in, then: python3 bench/suite.py <key> --dry-run
+#
+# [models."some-moe-30b-a3b"]
+# name = "Some-MoE-30B-A3B"
+# family = "some"
+# arch = "moe"
+# params_b = 30.5
+# active_params_b = 3.3
+# quant = "UD-Q3_K_XL"
+# gguf = "unsloth/Some-MoE-30B-A3B-GGUF/Some-MoE-30B-A3B-UD-Q3_K_XL.gguf"
+# bytes = 13_800_000_000
+#
+# [models."some-moe-30b-a3b".load]
+# spec = "none"
+#
+# [models."some-moe-30b-a3b".thinking]
+# mode = "toggle"
+# off = { reasoning_effort = "none" }
+#
+# [models."some-moe-30b-a3b".sampling]
+# non_thinking = { temperature = 0.7, top_p = 0.8, top_k = 20 }
+# thinking = { temperature = 0.6, top_p = 0.95, top_k = 20 }

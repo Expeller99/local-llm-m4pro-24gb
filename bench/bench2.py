@@ -39,14 +39,23 @@ OUT = HERE / "results" / "bench2.jsonl"
 URL = "http://localhost:1234/api/v0/chat/completions"
 MODEL = "qwen3.8-27b"
 MODEL_BYTES = 14_352_911_264
-LMS = next(p for p in [Path.home() / ".lmstudio/bin/lms",
-                       Path("/Applications/LM Studio.app/Contents/Resources/app/.webpack/lms")] if p.exists())
+LMS = next((p for p in [Path.home() / ".lmstudio/bin/lms",
+                        Path("/Applications/LM Studio.app/Contents/Resources/app/.webpack/lms")] if p.exists()),
+           Path("lms"))  # not installed: fails only when a load is attempted (a dry run never gets there)
 FILLER = (HERE.parents[1] / "docs" / "HARNESS_PLAN.md").read_text()
 CHARS_PER_TOKEN = 2.75  # measured on this document: 4000 chars -> 1480 tokens
 
-NON_THINKING = {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5,
-                "reasoning_effort": "none"}
-THINKING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0}
+# Sampling per mode. "_thinking" is a marker, not an API field: prepare() removes it and puts in the model's own
+# switch from THINK (for Qwen in LM Studio: reasoning_effort "none" to switch thinking off). bench/suite.py rewrites
+# these dicts in place from bench/models.toml; the defaults below are the paper's Qwen settings.
+NON_THINKING = {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5, "_thinking": "off"}
+THINKING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0, "_thinking": "on"}
+THINK = {"off": {"reasoning_effort": "none"}, "on": {}, "off_prompt_suffix": "", "answer_cap_floor": 0,
+         "system_role": True, "strip_think": False}
+THINK_RUNS = ("off", "on")  # which modes the blocks with an off/on loop run ("never" -> off only, "always" -> on only)
+SCORED = {"tools", "quality", "thinking", "gsm8k", "mmlu", "mmlu_ru", "ifeval_ru", "humaneval", "niah", "mmlu_pro",
+          "tools_multiturn", "structured", "mgsm"}  # blocks whose answers are scored (answer_cap_floor applies)
+CURRENT_BLOCK = ""  # set by bench/suite.py before each block
 
 LESSON = ("Составь краткий план урока экономики для 10 класса на 40 минут по теме "
           "«Спрос и предложение»: цель, 4 этапа с минутами, одно задание для класса. Без лишнего.")
@@ -122,6 +131,48 @@ def footprint() -> dict:
 
 
 # ----------------------------------------------------------------------------- request + record
+def prepare(body: dict) -> dict:
+    """Turn a suite request into the model's own request: thinking switch, prompt suffix, cap floor, system role.
+    With the defaults it only swaps the marker for reasoning_effort "none", i.e. the paper's exact requests."""
+    body = dict(body)
+    mode = body.pop("_thinking", None)
+    if mode is None:
+        return body
+    body.update(THINK[mode])
+    msgs = [dict(m) for m in body.get("messages", [])]
+    if mode == "off" and THINK["off_prompt_suffix"]:
+        last = max((i for i, m in enumerate(msgs) if m.get("role") == "user"), default=None)
+        if last is not None:
+            msgs[last]["content"] = msgs[last]["content"] + THINK["off_prompt_suffix"]
+    if not THINK["system_role"] and msgs and msgs[0].get("role") == "system":
+        sys_msg = msgs.pop(0)
+        if msgs and msgs[0].get("role") == "user":
+            msgs[0]["content"] = sys_msg["content"] + "\n\n" + msgs[0]["content"]
+        else:
+            msgs.insert(0, {"role": "user", "content": sys_msg["content"]})
+    if msgs:
+        body["messages"] = msgs
+    floor = THINK["answer_cap_floor"]
+    if floor and mode == "off" and CURRENT_BLOCK in SCORED and body.get("max_tokens", floor) < floor:
+        body["max_tokens"] = floor
+    return body
+
+
+def unthink(data: dict) -> dict:
+    """strip_think: a model that returns its reasoning inside the answer as <think>...</think> gets it moved to
+    reasoning_content, where an LM Studio reasoning parser would have put it, so scoring sees only the answer."""
+    if not THINK["strip_think"]:
+        return data
+    for ch in data.get("choices") or []:
+        msg = ch.get("message") or {}
+        t = msg.get("content") or ""
+        m = re.match(r"\s*<think>(.*?)(?:</think>|$)(.*)", t, re.S)
+        if m:
+            msg["reasoning_content"] = (msg.get("reasoning_content") or "") + m.group(1)
+            msg["content"] = m.group(2).lstrip()
+    return data
+
+
 def nonce() -> str:
     return "[run " + "".join(random.choices(string.ascii_lowercase, k=12)) + "] "
 
@@ -146,11 +197,11 @@ def call(body: dict) -> tuple[dict, dict]:
     th = threading.Thread(target=sampler, daemon=True)
     v0, t0 = vm(), time.time()
     th.start()
-    req = urllib.request.Request(URL, data=json.dumps(body).encode(),
+    req = urllib.request.Request(URL, data=json.dumps(prepare(body)).encode(),
                                  headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=2400) as r:
-            data = json.loads(r.read())
+            data = unthink(json.loads(r.read()))
     finally:
         stop.set()
         th.join()
@@ -375,6 +426,8 @@ REASONING = [
 def b_thinking() -> None:
     for name, prompt, checker in REASONING:
         for mode_name, mode, cap in (("off", NON_THINKING, 900), ("on", THINKING, 2500)):
+            if mode_name not in THINK_RUNS:
+                continue
             for i in range(3 if mode_name == "off" else 2):
                 data, p = call(chat(prompt, mode=mode, max_tokens=cap))
                 text = data["choices"][0]["message"].get("content") or ""

@@ -27,9 +27,10 @@ MODEL = "qwen3.8-27b"
 LMS_CANDIDATES = [Path.home() / ".lmstudio/bin/lms",
                   Path("/Applications/LM Studio.app/Contents/Resources/app/.webpack/lms")]
 
-# Author-recommended sampling for Qwen3.8 non-thinking mode (model card).
-NON_THINKING = {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5}
-THINKING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0}
+# Author-recommended sampling for Qwen3.8 non-thinking mode (model card). "_thinking" is the marker that
+# bench2.prepare() swaps for the model's thinking switch (default: reasoning_effort "none" when off).
+NON_THINKING = {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5, "_thinking": "off"}
+THINKING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0, "_thinking": "on"}
 
 LESSON = ("Составь краткий план урока экономики для 10 класса на 40 минут по теме "
           "«Спрос и предложение»: цель, 4 этапа с минутами, одно задание для класса. Без лишнего.")
@@ -83,13 +84,13 @@ def mem_snapshot() -> dict:
 
 
 def call(body: dict, timeout: int = 1200) -> tuple[dict, float]:
-    from bench2 import guard  # same safety stop as the extended suite (RAM, swap, disk, battery)
+    from bench2 import guard, prepare, unthink  # same safety stop as the extended suite (RAM, swap, disk, battery)
     guard()
-    req = urllib.request.Request(URL, data=json.dumps(body).encode(),
+    req = urllib.request.Request(URL, data=json.dumps(prepare(body)).encode(),
                                  headers={"Content-Type": "application/json"})
     t0 = time.time()
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        data = json.loads(r.read())
+        data = unthink(json.loads(r.read()))
     return data, time.time() - t0
 
 
@@ -131,7 +132,7 @@ def record(phase: str, extra: dict, data: dict, wall: float) -> None:
 def phase_decode(n: int, label: str) -> None:
     for i in range(n):
         body = {"model": MODEL, "messages": [{"role": "user", "content": nonce() + LESSON}],
-                "max_tokens": 400, "reasoning_effort": "none", **NON_THINKING}
+                "max_tokens": 400, **NON_THINKING}
         data, wall = call(body)
         record("decode", {"variant": label, "i": i}, data, wall)
 
@@ -141,7 +142,7 @@ def phase_prefill(sizes: dict[int, int]) -> None:
     for chars, n in sizes.items():
         text = (src * (chars // len(src) + 1))[:chars]
         for i in range(n):
-            body = {"model": MODEL, "max_tokens": 16, "reasoning_effort": "none", **NON_THINKING,
+            body = {"model": MODEL, "max_tokens": 16, **NON_THINKING,
                     "messages": [{"role": "system", "content": nonce() + text},
                                  {"role": "user", "content": "Ответь одним словом: о чём этот текст?"}]}
             data, wall = call(body)
@@ -151,7 +152,7 @@ def phase_prefill(sizes: dict[int, int]) -> None:
 def phase_tools(rounds: int) -> None:
     for r in range(rounds):
         for j, (prompt, tool, arg) in enumerate(TOOL_CASES):
-            body = {"model": MODEL, "max_tokens": 300, "reasoning_effort": "none", **NON_THINKING,
+            body = {"model": MODEL, "max_tokens": 300, **NON_THINKING,
                     "tools": TOOLS, "messages": [{"role": "user", "content": nonce() + prompt}]}
             data, wall = call(body)
             calls = data["choices"][0]["message"].get("tool_calls") or []
