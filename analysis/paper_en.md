@@ -1,8 +1,83 @@
-# Two local language models on a MacBook Pro M4 Pro with 24 GB of memory: speed, limits and quality
+# What Fits in 24 GB: Speed, Limits and Accuracy of Local Language Models on Apple M4 Pro
 
-**Qwen3.8-27B and Qwen3.5-9B in LM Studio (llama.cpp, Metal)**
+**Multi-token prediction, prompt caching and a paired statistical evaluation of Qwen3.8-27B and Qwen3.5-9B in LM Studio (llama.cpp, Metal)**
 
 Andrey Ustamchuk · December 2026 · data, code and notebook: <https://github.com/Expeller99/local-llm-m4pro-24gb>
+
+## Scientific contribution: what the study adds to published results
+
+The results below either disagree with published data or extend them. Mechanisms the study only confirms are not
+counted as new: single-request decoding is bound by memory bandwidth and prompt processing by compute (Pope et al.,
+2023 [A1]; Yuan et al., 2024 [A3]); a larger 4-bit model is more accurate than a smaller one (Jin et al., 2024 [B6];
+Li et al., 2024 [B7]). They are discussed in Section 7.2. The numbers come from this study's data; annotations of every
+cited publication are in the literature review ([`literature/review_en.md`](literature/review_en.md)).
+
+**Disagreements with published results**
+
+1. **Speculative decoding on Apple Silicon speeds up decoding when the target model is large enough.**
+   Yemets et al. (2026, NeurIPS Workshop on On-Device Intelligence; [arXiv:2610.31479](https://arxiv.org/abs/2610.31479))
+   [A12] obtained no speed-up from any speculation method on M2 Pro and M3 Ultra: with a 4-bit target model of about
+   4B, decode speed fell by 8.9–69.8%. In this study the built-in MTP head speeds up decoding of a 4-bit 27B model on
+   M4 Pro by {{mtp_chg}} ({{mtp_off}} → {{mtp_on}} tok/s, {{mtp_p}}). The disagreement is consistent with the authors' own
+   cost model: the gain from speculation grows with the cost of a target-model step, and a 27B step is several times
+   costlier than a 4B one. The conclusion of [A12] that speculation does not pay off on Apple Silicon therefore applies
+   to small models. The gain stays below server estimates for MTP: 2.7–3.0× in Gloeckle et al. (2024, ICML;
+   [arXiv:2404.19737](https://arxiv.org/abs/2404.19737)) [C2] and 1.8× for DeepSeek-V3 (DeepSeek-AI, 2024 [C3]).
+2. **The prefix cache works for a hybrid model with recurrent state in llama.cpp.** Rajesh et al. (2025;
+   [arXiv:2511.05502](https://arxiv.org/abs/2511.05502)) [A10] report that llama.cpp does not reuse a prefix across
+   requests and degrades on long context; bug reports (llama.cpp #22384, LM Studio #1818) describe the cache as broken
+   specifically for hybrid models, whose Gated DeltaNet layer state cannot be rolled back to the middle of a prompt.
+   In this study a repeated request with the same {{pfx_tok}}-token prompt is processed by the 27B in {{pfx_id27}} s
+   instead of {{pfx_cold27}} s, a new question about the same document in {{pfx_new27}} s, and a {{long27}}k-token
+   document is read at {{long27_tps}} tok/s. The result agrees with [A12], where prefix reuse cut response time by
+   33–57%. The conclusion of [A10] about llama.cpp thus depends on the engine version and wrapper and does not carry
+   over to LM Studio 0.4.29.
+3. **A shortage of RAM does not slow decoding as long as the weights in use stay in memory.** Alizadeh et al. (2024,
+   ACL; [arXiv:2312.11514](https://arxiv.org/abs/2312.11514)) [A4] consider a setting in which the weights do not fit
+   in memory and are read from flash for every token, so speed is set by the storage. Here the 27B takes almost all
+   the memory ({{free_min27}}% free at the worst moment), yet page-ins from disk are not significant in a regression
+   with test fixed effects ({{fe_pagein_p}}), and a copy of the weights in RAM is not faster than mmap. The memory
+   shortage shows elsewhere: it limits the context ({{ctx27}}k tokens for the 27B against {{ctx9}}k for the 9B).
+4. **The gap between English and Russian in current 4-bit models is about a third of that in 2022 models.**
+   Shi et al. (2023, ICLR; [arXiv:2210.03057](https://arxiv.org/abs/2210.03057)) [E2] obtained 48.4% in Russian
+   against 62.4% in English on MGSM for PaLM-540B with reasoning in the task language (a 14 pp gap). On the same
+   problems, paired, the gap here is {{ru_gap27}} pp for the 27B ({{ru_p27}}) and {{ru_gap9}} pp for the 9B
+   ({{ru_p9}}). The larger gap of the smaller model agrees in direction with Marchisio et al. (2024, Findings of
+   EMNLP; [arXiv:2407.03211](https://arxiv.org/abs/2407.03211)) [B11], where quantization hurt non-English languages more.
+
+**Extensions of published results**
+
+5. **Speculative decoding does not change the answer of a quantized model in practice.** Leviathan et al. (2023,
+   ICML; [arXiv:2211.17192](https://arxiv.org/abs/2211.17192)) [C1] proved that speculative sampling preserves the
+   output distribution, and Atil et al. (2024; [arXiv:2408.04667](https://arxiv.org/abs/2408.04667)) [D7] showed that
+   at temperature 0 cloud models do not reproduce their answers (accuracy varies by up to 15% between runs). This study
+   tests both claims for a 4-bit model on Metal: at temperature 0 repeats give the same answer, and the answers with
+   and without MTP are byte-identical (Section 5.5). MTP therefore speeds up without affecting quality, and results
+   obtained with it are reproducible.
+6. **MTP lowers the energy per token on a laptop.** Samsi et al. (2023, IEEE HPEC) [D9] and Luccioni et al. (2024,
+   ACM FAccT; [arXiv:2311.16863](https://arxiv.org/abs/2311.16863)) [D10] measured inference energy on server GPUs and
+   showed that it grows with model size; the literature reviewed has no measurements of the energy of speculative
+   decoding on a laptop. Here MTP lowers the whole computer's energy per answer token of the 27B from {{j27p}} to
+   {{j27}} J, and the 9B uses {{j9}} J, {{r_j}} times less than the 27B with MTP.
+7. **A smaller model in thinking mode can answer more slowly than a larger one.** Chen et al. (2025, ICML;
+   [arXiv:2412.21187](https://arxiv.org/abs/2412.21187)) [E12] described the "overthinking" of reasoning models on
+   simple tasks. Here the same effect appears as a difference between models: on MMLU-Pro in thinking mode the 9B
+   writes such long reasoning that its median answer time is {{w_pro_th9}} s against {{w_pro_th27}} s for the 27B,
+   despite twice the decode speed. Speed in tokens per second thus does not predict answer time in thinking mode.
+8. **Speed, memory, energy and accuracy are measured together, on the same items and with statistical inference.**
+   Performance studies on mobile devices and Apple Silicon (Laskaridis et al., 2024, MobiCom [A5]; Benazir, Lin,
+   2025 [A9]; Rajesh et al., 2025 [A10]; Yemets et al., 2026 [A12]) report means or percentiles without hypothesis
+   tests, while studies of quantized-model accuracy [B6, B7] do not measure speed or energy. Here every quantity comes
+   from one computer and the same items, with confidence intervals, paired McNemar tests, the Holm correction, an
+   ABBA design and a power analysis, as recommended by Card et al. (2020, EMNLP) [D3] and Miller (2024;
+   [arXiv:2411.00640](https://arxiv.org/abs/2411.00640)) [D4]. This separates stable differences from noise: overall
+   the 27B is more accurate ({{pool27}} against {{pool9}} items solved by only one of the models, {{pool_p}}), yet no
+   single set shows a significant difference after the correction.
+9. **A method for answers cut by the length cap.** DeepSeek-AI (2025, Nature) [E11] and Chen et al. (2025) [E12]
+   showed that reasoning length varies widely, so a fixed length cap systematically understates accuracy in thinking
+   mode. The study proposes and applies a procedure: cut answers are re-asked with a large cap by rejection sampling,
+   accuracy is estimated by two extreme bounds, and the claim "model A is more accurate" is accepted only if both
+   bounds give it (Section 5.12).
 
 ## Abstract
 
@@ -54,16 +129,14 @@ requests were sent to the models, plus {{n_bench6}} repeated requests when reche
 5. Low Power Mode on battery reduces decode speed by a factor of {{pw_ratio}}. These data come from a pilot run and
    are analyzed separately (Section 6); all other results were obtained on mains power in High Power mode.
 
-**Novelty.** The mechanisms the study confirms (decode bound by memory, prefill bound by compute, a quantized large
-model more accurate than a smaller one) are known from the literature. What is new: independent measurements of the
-hybrid Gated DeltaNet architecture with built-in MTP on a consumer laptop with unified memory (the gain from MTP, its
-cost, energy, determinism), a demonstration that the prefix cache works for a model with recurrent state, a joint
-analysis of speed, memory, context, energy and accuracy on the same questions with inferential statistics, and paired
-Russian–English comparisons for 4-bit local models (Section 1.3).
+**Novelty.** The study disagrees with published results on four points (speculative decoding on Apple Silicon, the
+prefix cache of a hybrid model in llama.cpp, the effect of a memory shortage, the language gap) and extends them on five
+more; each point, with the specific publications, is given in the section "Scientific contribution" before the abstract.
 
 ## Structure of the paper
 
-Section 1 describes the problem, the literature review and the novelty of the work. Section 2 states the questions and
+The section "Scientific contribution" at the start of the document sets the main results against specific
+publications. Section 1 describes the problem, the literature review, the relevance and the research programme. Section 2 states the questions and
 hypotheses. Section 3 describes materials and methods: hardware, models, study stages, benchmarks, metrics and
 statistics. Section 4 describes the collected data. Section 5 contains the results in the order of the research
 questions, and Section 6 is devoted to the power mode. Then follow the discussion (Section 7), limitations (8),
@@ -140,19 +213,13 @@ there are practically no independent measurements of their performance on consum
 evaluations of quantized models are few [B13, E7]. Finally, most performance studies report only mean values without
 statistical testing [A5–A12, C1–C12], so practical recommendations based on them are hard to verify.
 
-**Novelty.** The mechanisms the study confirms are known and are not novel. New relative to the works reviewed are:
+**Novelty.** The scientific contribution, with each result set against specific publications, is given at the start
+of the document (the section "Scientific contribution"); it is discussed in detail in Section 7.2.
 
-1. an independent measurement of a 27B hybrid Gated DeltaNet + attention model with a built-in MTP head on a consumer
-   laptop: the decode speedup from MTP, its cost in prefill speed, the optimal draft length, the reduction in energy
-   per token and byte-for-byte identical answers with and without MTP;
-2. a demonstration that the prefix cache works for a model with recurrent state in a local engine, contrary to
-   published data [A10] and bug reports;
-3. a joint measurement of speed, memory, context ceiling, energy and accuracy on the same questions for two models of
-   the same family, with confidence intervals, paired tests, correction for multiple comparisons, an ABBA design and
-   power analysis;
-4. paired Russian–English comparisons (MGSM) and a Russian instruction set (IFEval-ru) for 4-bit local models;
-5. a methodological solution for the answer-length cap in thinking mode: rechecking truncated answers with rejection
-   sampling and estimating accuracy with two bounds.
+**Place of the study in the research programme.** This study is the first stage: mechanisms and method on two models
+of one family. The second stage is a practical comparison of models of different families and architectures with the
+same test suite on the same computer; the third is the behaviour of fundamentally different models inside an agent
+environment (harness). The programme is described in Section 10.
 
 The practical value of the work is that it provides verifiable rules for choosing a model and settings for a common
 configuration (24 GB of unified memory) and explains the mechanisms through which these rules can be transferred to
@@ -1087,6 +1154,31 @@ are included in Section 10.
 
 ## 10. Directions for further work
 
+### 10.1 Research programme
+
+This study is the first of three stages. Its task is to establish the mechanisms that set the speed, memory and
+accuracy of a local model on a computer with 24 GB of unified memory, and to work out the measurement and statistical
+method.
+
+**Second stage: models of different families.** The same test suite on the same computer compares models of other
+families and architectures: dense, mixture-of-experts (MoE) and hybrid. The aim of the stage is practical: how well the
+models themselves work and which one to choose for a given task. For this the test suite and the analysis have been
+extended to any number of models: a model is added with one entry in `bench/models.toml`, and every model with data is
+compared in the model table `analysis_models_en.ipynb`, with a correction for multiple comparisons and bootstrap
+intervals of the ranks. Since tokenizers of different families split text into different tokens, speed is also
+normalised to text characters.
+
+**Third stage: models inside an agent environment.** Fundamentally different models run in one agent environment
+(harness) on the same computer and solve multi-step tasks with tools, a long changing context and repeated turns. The
+measures are the share of solved tasks, time and energy per solved task, stability across repeats and typical failures.
+The stage is motivated by two observations. Differences between models show most clearly in multi-turn tool tasks
+(Patil et al., 2025 [E9]; Yao et al., 2025 [E10]); in this study the second turn of tool use is the one place where the
+9B falls clearly behind ({{mt9}} against {{mt27}}). In addition, in an agent setting most of the time goes into reading
+a long prompt ({{tt14k27}} s for the 27B on the first turn), while the prompt cache cuts later turns to a fraction of a
+second; a one-shot benchmark does not capture this dynamic.
+
+### 10.2 Next measurements
+
 The comparison with the literature (Section 7.2 and [`literature/review_en.md`](literature/review_en.md), Section 2.4)
 indicates which measurements would add the most information. In order of priority:
 
@@ -1107,11 +1199,6 @@ indicates which measurements would add the most information. In order of priorit
 9. **Energy per answer and per correct answer,** energy in Low Power Mode, cross-check with a second instrument
    [D9–D12].
 10. **Determinism over many requests and with parallel slots** [D7, D8].
-
-A separate direction is extending the study to models of other families. For this purpose, the test suite is being
-made universal: a new model is added with a single entry in the configuration and goes through the same measurements.
-When models with different tokenizers are compared, speed in tokens per second becomes incomparable, so normalization
-to text characters will be needed; a methodology for such a comparison is being developed separately.
 
 ## Appendix A. Summary of hypotheses
 

@@ -1,11 +1,30 @@
-# Two local language models on a 24 GB MacBook Pro M4 Pro
+# What Fits in 24 GB: Speed, Limits and Accuracy of Local Language Models on Apple M4 Pro
 
-A study of the speed, limits and quality of Qwen3.8-27B and Qwen3.5-9B in LM Studio (llama.cpp, Metal).
+Multi-token prediction, prompt caching and a paired statistical evaluation of Qwen3.8-27B and Qwen3.5-9B in LM Studio
+(llama.cpp, Metal): a reproducible study with open data, code and practical recommendations.
 
 [Русский](README.ru.md) · **Full text of the study:** [`analysis_en.ipynb`](analysis_en.ipynb) (English),
 [`analysis_ru.ipynb`](analysis_ru.ipynb) (Russian) · **Literature review:**
 [`literature/review_en.md`](literature/review_en.md) · **Model table:**
 [`analysis_models_en.ipynb`](analysis_models_en.ipynb)
+
+## Scientific contribution
+
+Results that disagree with published work or extend it. The full argument is at the start of the paper
+([`analysis_en.ipynb`](analysis_en.ipynb), section "Scientific contribution"); the review of 63 publications is in
+[`literature/review_en.md`](literature/review_en.md).
+
+| Question | Published before | Result of this study |
+|---|---|---|
+| Does speculative decoding speed up decoding on Apple Silicon | no: on M2 Pro and M3 Ultra every method slowed 4-bit models of about 4B by 8.9–69.8% (Yemets et al., 2026, [arXiv:2610.31479](https://arxiv.org/abs/2610.31479)) | yes, if the model is large: MTP speeds up the 27B by +42% (14.2 → 20.1 tok/s); the gain grows with the cost of a model step |
+| Does the prefix cache work in llama.cpp, including hybrid models | no: llama.cpp does not reuse a prefix (Rajesh et al., 2025, [arXiv:2511.05502](https://arxiv.org/abs/2511.05502)); bug reports llama.cpp #22384 and LM Studio #1818 | it works: a repeated 11 000-token prompt takes the 27B 0.16 s instead of 91.6 s |
+| Does a shortage of RAM slow decoding | yes, if weights are read from storage for every token (Alizadeh et al., 2024, ACL, [arXiv:2312.11514](https://arxiv.org/abs/2312.11514)) | no: with 4% memory free, page-ins are not significant (p = 0.26); memory limits the context (48k against 128k) |
+| How much worse do models solve problems in Russian | MGSM, PaLM-540B: 48.4% in Russian against 62.4% in English, 14 pp (Shi et al., 2023, ICLR, [arXiv:2210.03057](https://arxiv.org/abs/2210.03057)) | 4.0 pp for the 27B and 5.3 pp for the 9B on the same problems, paired |
+| Does speculative decoding change the answer | not in theory (Leviathan et al., 2023, ICML); cloud models are not reproducible at T = 0 (Atil et al., 2024, [arXiv:2408.04667](https://arxiv.org/abs/2408.04667)) | answers with and without MTP are byte-identical, repeats at T = 0 are the same |
+| Energy of speculative decoding on a laptop | measured only on server GPUs (Samsi et al., 2023; Luccioni et al., 2024) | MTP lowers the 27B's energy per token from 6.05 to 5.09 J; the 9B uses 1.89 J |
+| Overthinking | described for reasoning models on simple tasks (Chen et al., 2025, ICML, [arXiv:2412.21187](https://arxiv.org/abs/2412.21187)) | the 9B with thinking answers more slowly than the 27B: 102 s against 40 s, despite twice the speed |
+| Statistics in performance measurements | means or percentiles without hypothesis tests [A5, A9, A10, A12] | speed, memory, energy and accuracy on the same items, with intervals, paired tests, the Holm correction and a power analysis |
+| The answer-length cap in thinking mode | understates accuracy (DeepSeek-AI, 2025, Nature; Chen et al., 2025) | re-run of cut answers and estimation by two bounds |
 
 ## Abstract
 
@@ -35,15 +54,13 @@ rechecking answers truncated by the length cap.
 2. The RAM shortage of 27B does not slow decode but limits the context.
 3. MTP speeds up 27B by +42% without changing the answer; the prompt cache works for the hybrid architecture.
 4. On the same questions, 27B is more accurate in 13 of 15 sets; pooled, the difference is
-   significant (p < 0.001), but for individual sets only in code and in hard questions without thinking.
+   significant (p < 0.001); for individual sets only in code and in hard questions without thinking, and only without
+   a correction for multiple comparisons.
 5. Low Power Mode reduces speed by a factor of 2.1. These data come from a pilot run and are analyzed
    separately; all other results were measured on mains power in High Power mode.
 
-**Novelty.** The mechanisms (decode bound by memory, prefill bound by compute) are known from the literature. What is
-new: independent measurements of the hybrid Gated DeltaNet architecture with built-in MTP on a laptop with unified
-memory, a working prefix cache for a model with recurrent state, a joint statistical analysis of speed, memory, energy
-and accuracy on the same questions, and paired Russian–English comparisons. Review of 63 publications:
-[`literature/review_en.md`](literature/review_en.md).
+**Novelty.** The mechanisms (decode bound by memory, prefill bound by compute) are known from the literature. The study
+disagrees with published results on four points and extends them on five more (the "Scientific contribution" table above).
 
 ## Main results
 
@@ -143,6 +160,15 @@ One machine and one quant per model; benchmark subsamples of 13–250 questions;
 first); IFEval-ru, tools and JSON are custom sets modeled on published ones; energy measured in short series. Details
 are in Section 8 of the paper; directions for further work are in Section 10.
 
+## Research programme
+
+1. **Mechanisms and method** on two models of one family: this study.
+2. **Models of different families and architectures** (dense, MoE, hybrid) with the same test suite on the same
+   computer: how well the models themselves work. A model is added with one entry in `bench/models.toml`, compared in
+   [`analysis_models_en.ipynb`](analysis_models_en.ipynb), and speed is normalised to text characters.
+3. **Models inside an agent environment (harness):** fundamentally different models solve multi-step tool tasks on the
+   same computer; share of solved tasks, time and energy per task, typical failures.
+
 ## Repository structure
 
 | Path | Contents |
@@ -165,7 +191,7 @@ uv run --with pandas --with matplotlib --with scipy --with statsmodels --with ip
 
 ## Citation
 
-Ustamchuk A. Two local language models on a 24 GB MacBook Pro M4 Pro: speed, limits and quality. 2026.
+Ustamchuk A. What Fits in 24 GB: Speed, Limits and Accuracy of Local Language Models on Apple M4 Pro. 2026.
 <https://github.com/Expeller99/local-llm-m4pro-24gb>
 
 ## License

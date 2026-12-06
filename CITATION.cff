@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this study, its data or code, please cite it as below."
-title: "Two local language models on a 24 GB MacBook Pro M4 Pro: speed, limits and quality"
+title: "What Fits in 24 GB: Speed, Limits and Accuracy of Local Language Models on Apple M4 Pro"
 type: dataset
 authors:
   - family-names: Ustamchuk
@@ -9,4 +9,4 @@ authors:
 repository-code: "https://github.com/Expeller99/local-llm-m4pro-24gb"
 license: MIT
 date-released: 2026-12-06
-keywords: [local LLM, Apple Silicon, LM Studio, llama.cpp, benchmark, Qwen, memory bandwidth]
+keywords: [local LLM, Apple Silicon, LM Studio, llama.cpp, benchmark, Qwen, memory bandwidth, multi-token prediction, speculative decoding, prompt caching, quantization, energy]

@@ -1,4 +1,4 @@
-# Local models on a MacBook Pro M4 Pro with 24 GB of memory: the model table
+# What Fits in 24 GB: the table of local language models on Apple M4 Pro
 
 ## Purpose
 
