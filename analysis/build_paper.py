@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Builds the paper notebooks analysis_ru.ipynb and analysis_en.ipynb from paper_ru.md / paper_en.md and cells.py.
+"""Builds the paper notebooks analysis_ru.ipynb and analysis_en.ipynb from paper_ru.md / paper_en.md and cells.py,
+and (--target models) the model-table notebooks analysis_models_ru/en.ipynb from models_ru/en.md and cells_models.py.
 
 In the text files:
   <!-- code: name -->   a code cell from cells.py
@@ -8,7 +9,9 @@ Both languages must place the same code cells in the same order; the build stops
 
 Run (from the repository root):
   uv run --with pandas --with matplotlib --with scipy --with statsmodels --with ipython --with jupyter \\
-      python analysis/build_paper.py [--execute]
+      python analysis/build_paper.py [--execute] [--target paper|models] [--out DIR]
+--out writes the notebooks (and the model-table figures) to another folder; it is used by the synthetic test with
+LLM_REGISTRY=<a test models.toml>. The paper's READMEs are written only for --target paper without --out.
 """
 from __future__ import annotations
 
@@ -23,7 +26,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
-from cells import CELLS  # noqa: E402
+import cells  # noqa: E402
+import cells_models  # noqa: E402
 
 MARK = re.compile(r"^<!-- code: (\w+) -->\s*$", re.M)
 VAR = re.compile(r"\{\{(\w+)\}\}")
@@ -50,7 +54,7 @@ def fill(text: str, V: dict[str, str]) -> str:
     return VAR.sub(lambda m: V[m.group(1)], text)
 
 
-def notebook(parts: list[tuple[str, str]], lang: str) -> dict:
+def notebook(parts: list[tuple[str, str]], lang: str, CELLS: dict[str, str]) -> dict:
     cells = []
     for i, (kind, body) in enumerate(parts):
         if kind == "code":
@@ -64,11 +68,21 @@ def notebook(parts: list[tuple[str, str]], lang: str) -> dict:
                          "language_info": {"name": "python"}}}
 
 
+def arg(name: str, default: str | None = None) -> str | None:
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
+
+
 def main() -> None:
     warnings.filterwarnings("ignore")
-    import values
-    V = values.compute()
-    texts = {lang: (HERE / f"paper_{lang}.md").read_text() for lang in ("ru", "en") if (HERE / f"paper_{lang}.md").exists()}
+    target, out_dir = arg("--target", "paper"), arg("--out")
+    dest = Path(out_dir).resolve() if out_dir else ROOT
+    dest.mkdir(parents=True, exist_ok=True)
+    if target == "models":
+        CELLS, V, src, name = cells_models.CELLS, {}, "models_{lang}.md", "analysis_models_{lang}.ipynb"
+    else:
+        import values
+        CELLS, V, src, name = cells.CELLS, values.compute(), "paper_{lang}.md", "analysis_{lang}.ipynb"
+    texts = {lang: (HERE / src.format(lang=lang)).read_text() for lang in ("ru", "en") if (HERE / src.format(lang=lang)).exists()}
     seqs = {lang: [b for k, b in parse(t) if k == "code"] for lang, t in texts.items()}
     if len(set(map(tuple, seqs.values()))) > 1:
         raise SystemExit(f"code cells differ between languages: {seqs}")
@@ -76,14 +90,22 @@ def main() -> None:
         unknown = [b for b in seqs[lang] if b not in CELLS]
         if unknown:
             raise SystemExit(f"unknown code cells: {unknown}")
-        nb = notebook(parse(fill(text, V)), lang)
-        out = ROOT / f"analysis_{lang}.ipynb"
+        nb = notebook(parse(fill(text, V)), lang, CELLS)
+        out = dest / name.format(lang=lang)
         out.write_text(json.dumps(nb, ensure_ascii=False, indent=1))
         print("wrote", out.name, len(nb["cells"]), "cells")
         if "--execute" in sys.argv:
+            # the kernel runs in the notebook's folder, and the cells import from analysis/: run it in the repository root
+            run = out if out.parent == ROOT else ROOT / f".build_{out.name}"
+            if run != out:
+                out.replace(run)
             subprocess.run([sys.executable, "-m", "jupyter", "nbconvert", "--to", "notebook", "--execute", "--inplace",
-                            str(out), "--ExecutePreprocessor.timeout=900"], cwd=ROOT, check=True)
-            figures(out, lang)
+                            str(run), "--ExecutePreprocessor.timeout=900"], cwd=ROOT, check=True)
+            if run != out:
+                run.replace(out)
+            figures(out, lang, dest)
+    if target != "paper" or out_dir:
+        return
     # README.md (English) and README.ru.md from the same values
     for lang, name in (("en", "README.md"), ("ru", "README.ru.md")):
         src = HERE / f"readme_{lang}.md"
@@ -92,21 +114,22 @@ def main() -> None:
             print("wrote", name)
 
 
-FIGURES = {"decode_ceiling": "speed", "quality_main": "quality"}  # code cell -> assets/<lang>/<name>.png for the READMEs
+# code cell -> assets/<lang>/<name>.png for the READMEs (the first image of the cell)
+FIGURES = {"decode_ceiling": "speed", "quality_main": "quality", "lb_choice": "models"}
 
 
-def figures(nb_path: Path, lang: str) -> None:
+def figures(nb_path: Path, lang: str, dest: Path = ROOT) -> None:
     import base64
     nb = json.loads(nb_path.read_text())
     errors = [o for c in nb["cells"] if c["cell_type"] == "code" for o in c["outputs"] if o["output_type"] == "error"]
     if errors:
         raise SystemExit(f"{nb_path.name}: {len(errors)} cells failed: {[e['ename'] for e in errors]}")
-    (ROOT / "assets" / lang).mkdir(parents=True, exist_ok=True)
+    (dest / "assets" / lang).mkdir(parents=True, exist_ok=True)
     for c in nb["cells"]:
         name = FIGURES.get(c.get("metadata", {}).get("name"))
         png = next((o["data"]["image/png"] for o in c.get("outputs", []) if "image/png" in o.get("data", {})), None)
         if name and png:
-            (ROOT / "assets" / lang / f"{name}.png").write_bytes(base64.b64decode(png))
+            (dest / "assets" / lang / f"{name}.png").write_bytes(base64.b64decode(png))
 
 
 if __name__ == "__main__":

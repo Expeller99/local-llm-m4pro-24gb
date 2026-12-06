@@ -1176,9 +1176,10 @@ three categories, the 16,384-token cap and unresolved answers counted as errors.
 | Path | Contents |
 |---|---|
 | `analysis_en.ipynb`, `analysis_ru.ipynb` | this document in English and Russian |
+| `analysis_models_en.ipynb`, `analysis_models_ru.ipynb` | the table of every model with data |
 | `literature/` | literature review in English and Russian |
 | `bench/` | measurement scripts (stages 0–5) and load verification |
-| `analysis/` | data loading and statistics (`nb_helpers.py`, `nb_summary.py`), numbers for the text (`values.py`), cells (`cells.py`), texts (`paper_*.md`) and the build (`build_paper.py`) |
+| `analysis/` | the model list from the registry (`models.py`), data loading and statistics (`nb_helpers.py`, `nb_summary.py`, `leaderboard.py`), numbers for the text (`values.py`), cells (`cells.py`, `cells_models.py`), texts (`paper_*.md`, `models_*.md`) and the build (`build_paper.py`) |
 | `data/` | benchmark subsamples (seed 42) and official results |
 | `results/` | raw data: one JSON line per model request |
 
@@ -1195,7 +1196,11 @@ python3 analysis/build_paper.py                   # builds both notebooks
 **New models.** The test suite is model-agnostic: a model is described by one entry in `bench/models.toml` (file,
 size, quantization, load flags, how thinking is switched) and goes through the same measurements with
 `uv run -q --with lmstudio python bench/suite.py <model key>`; the `--dry-run` flag checks it without LM Studio.
-Results are written to `results/<model key>/` in the same format as this study's data.
+Results are written to `results/<model key>/` in the same format as this study's data. This document remains a
+comparison of two models; every model with data is compared in a separate notebook, `analysis_models_en.ipynb`. There
+the same method is extended for many models: Cochran's Q test (whether the models differ at all), Holm and
+Benjamini–Hochberg corrections over all pairs, bootstrap intervals of the ranks, the minimum detectable difference of
+each set, and speed in characters per second, comparable across families with different tokenizers.
 
 **Safety of long runs.** Before each request the scripts check free memory (at least 3%), swap, disk space and battery
 charge, and stop if any of them goes out of bounds. In stage 5, additionally: a pause until the GPU cools down to 65

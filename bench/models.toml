@@ -17,6 +17,9 @@
 #   sha256           optional; checked by --check (takes ~30 s for a 14 GB file)
 #   vision           true if the model takes images (an mmproj file is loaded too); not used by the suite yet
 #   reference        true for the two models of the paper; the time estimate for a new model is scaled from them
+#   short            label on charts ("27B", "30B-A3B"); default: the size part of the name
+#   results          output folder of suite.py runs (default results/<key>/)
+#   legacy_results / legacy_extra   folders with the paper's rows (only the two reference models)
 #
 #   [load]           how the suite loads the model (lms load <key> -c <context> --gpu <gpu> --parallel <parallel> ...)
 #     context        everyday context window, tokens
@@ -92,7 +95,9 @@ gguf = "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ4_XS.gguf"
 bytes = 14_352_911_264
 sha256 = "4b194b34ecec99fdfb74caef84445ccd01c987de87d96ae8ca50dc434b4b0a38"
 reference = true
+short = "27B"
 legacy_results = "results"   # where the paper's rows of this model live (read-only)
+legacy_extra = ["results/battery_lowpower", "results/power_switch"]   # pilot on battery, power-mode switch (read-only)
 
 [models."qwen3.8-27b".load]
 spec = "mtp"
@@ -111,6 +116,7 @@ quant = "Q4_K_M"
 gguf = "unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf"
 bytes = 5_680_522_464
 reference = true
+short = "9B"
 legacy_results = "results/qwen3.5-9b"
 
 [models."qwen3.5-9b".load]

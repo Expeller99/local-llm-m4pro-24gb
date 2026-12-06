@@ -4,7 +4,8 @@ A study of the speed, limits and quality of Qwen3.8-27B and Qwen3.5-9B in LM Stu
 
 [Русский](README.ru.md) · **Full text of the study:** [`analysis_en.ipynb`](analysis_en.ipynb) (English),
 [`analysis_ru.ipynb`](analysis_ru.ipynb) (Russian) · **Literature review:**
-[`literature/review_en.md`](literature/review_en.md)
+[`literature/review_en.md`](literature/review_en.md) · **Model table:**
+[`analysis_models_en.ipynb`](analysis_models_en.ipynb)
 
 ## Abstract
 
@@ -147,14 +148,16 @@ are in Section 8 of the paper; directions for further work are in Section 10.
 | Path | Contents |
 |---|---|
 | `analysis_en.ipynb`, `analysis_ru.ipynb` | the paper: text, tables, figures, all computations |
+| `analysis_models_en.ipynb`, `analysis_models_ru.ipynb` | the table of every model with data: speed, accuracy, ranks with confidence intervals |
 | `literature/` | literature review (63 publications) in English and Russian |
 | `bench/` | measurement scripts; `bench/models.toml` lists the models, `bench/suite.py` runs the suite on one model, `bench/run_all.sh --paper` reruns this study |
-| `analysis/` | statistics, paper texts and the notebook build |
+| `analysis/` | statistics, paper texts and the notebook build; `analysis/models.py` takes the model list from the registry |
 | `data/` | benchmark subsamples (seed 42) and official model results |
 | `results/` | raw data: one JSON line per model request |
 
 To reproduce: `bench/run_all.sh --paper` (requires LM Studio and both models). To add a new model: an entry in
-`bench/models.toml`, then `bench/suite.py <model key>`. To rebuild the paper from the existing data:
+`bench/models.toml`, then `bench/suite.py <model key>`; the model then appears in the model table
+(`analysis/build_paper.py --target models --execute`). To rebuild the paper from the existing data:
 
 ```bash
 uv run --with pandas --with matplotlib --with scipy --with statsmodels --with ipython --with jupyter python analysis/build_paper.py --execute

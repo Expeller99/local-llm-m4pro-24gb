@@ -84,31 +84,48 @@ def interference_windows() -> list[tuple[pd.Timestamp, pd.Timestamp, str]]:
     return wins
 
 
-M9_DIR = RES / "qwen3.5-9b"  # second model, same scripts (run_9b.py); every row there carries "model"
+M9_DIR = RES / "qwen3.5-9b"  # legacy folder of the paper's second model (kept for old imports)
 
 
-def load_all(with_9b: bool = False) -> pd.DataFrame:
+def _exclusions(keys: list[str], mode: str) -> list[dict]:
+    """Known-broken runs: results/exclusions.jsonl (an entry without 'model' applies to every model) plus an
+    exclusions.jsonl in a model's own suite folder (applies to that model)."""
+    import models as MD
+    out = list(_read(RES / "exclusions.jsonl"))
+    for k in keys:
+        for d in MD.selection(k, mode)[0]:
+            if d != RES:
+                out += [{**e, "model": k} for e in _read(d / "exclusions.jsonl")]
+    return out
+
+
+def load_all(with_9b: bool = False, models: list[str] | str | None = None, mode: str = "paper") -> pd.DataFrame:
     """Every request from every run in one table. `source` says which script/run it came from.
-    Default: Qwen3.8-27B only (sections 1-15). with_9b=True adds results/qwen3.5-9b/ for the model comparison."""
+
+    models: list of registry keys, or "all" (every model with data). Default: the paper's larger model only;
+    with_9b=True: both models of the paper. mode="paper" reads only the paper's rows; mode="latest" takes each
+    model's last finished suite run if it has one (see analysis/models.py)."""
+    import models as MD
+    if models is None:
+        keys = MD.paper_keys() if with_9b else MD.paper_keys()[:1]
+    elif models == "all":
+        keys = MD.with_data(mode)
+    else:
+        keys = list(models)
     parts = []
-    files = [(RES / "battery_lowpower" / "runs.jsonl", "first_pass"),
-             (RES / "runs.jsonl", "first_pass"),
-             (RES / "power_switch" / "bench2.jsonl", "bench2"),
-             (RES / "bench2.jsonl", "bench2"),
-             (RES / "bench4.jsonl", "bench4"),
-             (RES / "bench5.jsonl", "bench5")]
-    if with_9b:
-        files += [(M9_DIR / "runs.jsonl", "first_pass"), (M9_DIR / "bench2.jsonl", "bench2"),
-                  (M9_DIR / "bench4.jsonl", "bench4"), (M9_DIR / "bench5.jsonl", "bench5")]
-    for path, source in files:
-        rows = _read(path)
-        for r in rows:
-            r["source"] = source
-            r["file"] = str(path.relative_to(HERE))
-            if source == "first_pass":
-                r["block"] = "first_" + r.pop("phase")
-        parts += rows
+    # Model by model, file by file: the order rows were always read in (drop_duplicates keeps the first row).
+    for k in keys:
+        for fname in MD.DATA_FILES:
+            rows = MD.read_rows(k, fname, mode)
+            for r in rows:
+                path = r.pop("_path")
+                r["source"] = MD.SOURCE[fname]
+                r["file"] = str(path.relative_to(HERE)) if HERE in path.parents else str(path)
+                if r["source"] == "first_pass":
+                    r["block"] = "first_" + r.pop("phase")
+            parts += rows
     df = pd.DataFrame(parts)
+    df.attrs["models"], df.attrs["mode"] = keys, mode
     # Columns some blocks never write; present everywhere so later cells can filter without KeyErrors.
     for col in ("variant", "kind", "auto_ok", "mtp", "thinking", "target_tokens", "attempt", "config", "task", "case",
                 "expected", "names", "subject", "depth", "output_md5", "thermal_warning", "i", "max_tokens", "ok",
@@ -116,9 +133,6 @@ def load_all(with_9b: bool = False) -> pd.DataFrame:
                 "power_ac", "power_mode", "test", "q", "load_s", "server_footprint_gb", "server_mapped_file_gb"):
         if col not in df:
             df[col] = np.nan
-    if "model" not in df:
-        df["model"] = np.nan
-    df["model"] = df["model"].fillna("qwen3.8-27b")  # rows written before the model field existed
     for col in ("round", "position", "mode", "valid_json", "pair_throughput_tps", "finish", "error", "raw_letter",
                 "cyrillic_letter"):
         if col not in df:
@@ -136,7 +150,7 @@ def load_all(with_9b: bool = False) -> pd.DataFrame:
     # audit_loads.py matches each load-variant row to the context llama-server actually served (from LM Studio's log).
     # A load that runs out of GPU memory is silently respawned at the default 8192, so the label can lie.
     df["served_ctx"], df["load_valid"] = np.nan, True
-    audits = [f for f in (RES / "load_audit.csv", M9_DIR / "load_audit.csv") if f.exists() and (with_9b or f.parent == RES)]
+    audits = [f for k in keys for f in MD.audit_files(k, mode)]
     if audits:
         a = pd.concat([pd.read_csv(f) for f in audits], ignore_index=True)
         a["ts"] = pd.to_datetime(a["ts"])
@@ -146,8 +160,9 @@ def load_all(with_9b: bool = False) -> pd.DataFrame:
         df.loc[hit, "served_ctx"] = key.loc[idx[hit], "served_ctx"].to_numpy()
         df.loc[hit, "load_valid"] = key.loc[idx[hit], "valid"].astype(bool).to_numpy()
     # Runs known to be broken (outside interference, wrong config), listed with the reason in results/exclusions.jsonl.
-    for e in _read(RES / "exclusions.jsonl"):
-        bad = (df["block"] == e["block"]) & (df["ts"] >= pd.Timestamp(e["from"])) & (df["ts"] <= pd.Timestamp(e["to"]))
+    for e in _exclusions(keys, mode):
+        bad = (df["block"] == e["block"]) & (df["model"].eq(e["model"]) if e.get("model") else True)
+        bad = bad & (df["ts"] >= pd.Timestamp(e["from"])) & (df["ts"] <= pd.Timestamp(e["to"]))
         df.loc[bad, "load_valid"] = False
     if {"draft_total", "draft_accepted"} <= set(df):
         df["mtp_accept"] = df["draft_accepted"] / df["draft_total"].replace(0, np.nan)
@@ -389,12 +404,9 @@ def cond_name(c: str) -> str:
     return (COND_RU if LANG == "ru" else COND_EN).get(c, c)
 
 
-MODEL_NAME = {"qwen3.8-27b": "Qwen3.8-27B", "qwen3.5-9b": "Qwen3.5-9B"}
-CFG = {"27B · MTP": ("27B · MTP", "27B · MTP"), "27B · без MTP": ("27B · без MTP", "27B · no MTP"), "9B": ("9B", "9B")}
-
-
 def cfg_name(c: str) -> str:
-    return CFG.get(c, (c, c))[0 if LANG == "ru" else 1]
+    """Configuration label ('27B · MTP', '27B · без MTP', '9B') in the notebook's language."""
+    return c if LANG == "ru" else c.replace("без MTP", "no MTP")
 
 
 # Test blocks (Section 3.3) as the reader sees them: internal name -> (Russian, English).
@@ -423,6 +435,7 @@ BLOCK = {
     "parallel": ("два параллельных запроса", "two parallel requests"),
     "first_decode": ("пилот: генерация", "pilot: decode"), "first_prefill": ("пилот: чтение промпта", "pilot: prefill"),
     "first_thinking": ("пилот: рассуждения", "pilot: thinking"), "first_tools": ("пилот: инструменты", "pilot: tools"),
+    "gsm8k": ("GSM8K", "GSM8K"), "mmlu_pro": ("MMLU-Pro", "MMLU-Pro"), "mgsm": ("MGSM англ. и рус.", "MGSM English and Russian"),
 }
 
 

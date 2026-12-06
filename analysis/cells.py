@@ -22,6 +22,7 @@ import statsmodels.api as sm, statsmodels.formula.api as smf
 from IPython.display import display
 from nb_helpers import *
 import nb_summary as S
+import models as MD                               # model names, colours and sizes from bench/models.toml
 LANG = "__LANG__"                                 # language of this notebook's tables and figures
 set_lang(LANG); style()
 pd.set_option("display.max_columns", 30); pd.set_option("display.width", 200)
@@ -31,10 +32,11 @@ ALL = RAW[RAW.load_valid.astype(bool)].copy()    # without loads that LM Studio 
 MAIN = ALL[ALL.power_condition.eq("ac_highpower")].copy()   # main analysis: mains power, High Power mode
 SPEED = MAIN[~MAIN.interfered].copy()            # speed: also without the windows of known background load
 SPEED["mtp_on"] = SPEED.draft_total.fillna(0) > 0
-SPEED["cfg"] = np.where(SPEED.model.eq(S.M9), "9B", np.where(SPEED.mtp_on, "27B · MTP", "27B · без MTP"))
-M27, M9 = S.M27, S.M9
-MCOL = {M27: PAL[0], M9: PAL[2]}                 # one colour per model in every figure
-MN = {M27: "Qwen3.8-27B", M9: "Qwen3.5-9B"}
+SPEED["cfg"] = S.cfg_of(SPEED.model, SPEED.mtp_on)   # "27B · MTP", "27B · без MTP", "9B"
+PAPER = MD.paper_keys()                          # the two models compared in this paper
+M27, M9 = PAPER
+MCOL = {m: MD.color(m) for m in PAPER}           # one colour per model in every figure
+MN = {m: MD.name(m) for m in PAPER}
 K = S.collect(RAW)                               # all numbers quoted in the text come from here
 print(L(f"Запросов к моделям: {len(RAW)}; исключено (подменённая загрузка или известный сбой): {len(RAW) - len(ALL)}; "
         f"основной анализ (сеть, высокая мощность): {len(MAIN)}; из них для скорости (без фоновой нагрузки): {len(SPEED)}.",
@@ -70,7 +72,7 @@ for cfg in ["27B · без MTP", "27B · MTP", "9B"]:
             groups.append((f"{cfg_name(cfg)} · {lab[blk]}", s)); colors.append({"27B · MTP": PAL[0], "27B · без MTP": PAL[1], "9B": PAL[2]}[cfg])
 fig, ax = plt.subplots(figsize=(9.5, 0.55 * len(groups) + 1.7))
 dots_ci(ax, groups, colors)
-for size, name in ((S.SIZE_GB[M27], "27B"), (S.SIZE_GB[M9], "9B")):
+for size, name in ((S.SIZE_GB[m], S.NAME[m]) for m in PAPER):
     x = S.BW / size
     ax.axvline(x, color=BASE, linewidth=1, linestyle="--", zorder=1)
     ax.annotate(L(f"потолок {name}: {x:.0f}", f"{name} ceiling: {x:.0f}"), (x, 1), xycoords=("data", "axes fraction"),
@@ -148,7 +150,7 @@ table(pd.DataFrame(rows).set_index([L("модель", "model"), L("вариан�
 cell("memory_timeline", """
 mm2 = MAIN[MAIN.mem_free_pct.notna()].sort_values("ts")
 fig, axes = plt.subplots(2, 1, figsize=(10.5, 5.2), sharex=True)
-for mdl in (M27, M9):
+for mdl in PAPER:
     s = mm2[mm2.model.eq(mdl)]
     ts = s.ts.reset_index(drop=True)
     gap = np.flatnonzero(ts.diff() > pd.Timedelta("10min"))   # a pause between stages is left blank, not bridged
@@ -194,7 +196,7 @@ cell("sustained", """
 su = SPEED[SPEED.block.eq("sustained")].sort_values("ts")
 fig, axes = plt.subplots(1, 2, figsize=(11, 3.8))
 rows = []
-for ax, mdl in zip(axes, (M27, M9)):
+for ax, mdl in zip(axes, PAPER):
     s = su[su.model.eq(mdl)].reset_index(drop=True)
     x = np.arange(1, len(s) + 1)
     lr = stats.linregress(x, s.decode_tps); kt = stats.kendalltau(x, s.decode_tps)
@@ -284,7 +286,7 @@ cell("prefix_cache", """
 pr = SPEED[SPEED.block.eq("prefix_reuse") & SPEED.attempt.notna()]
 AT = {"cold": L("холодный", "cold"), "identical": L("тот же запрос", "same request"), "new_question": L("новый вопрос", "new question")}
 fig, axes = plt.subplots(1, 2, figsize=(11, 4), sharey=True)
-for ax, mdl in zip(axes, (M27, M9)):
+for ax, mdl in zip(axes, PAPER):
     t = pr[pr.model.eq(mdl)].groupby(["target_tokens", "attempt"]).ttft_s.mean().unstack()[list(AT)]
     for k, col in enumerate(AT):
         ax.plot(t.index, t[col], color=PAL[k], marker="o", ms=7, mec=SURF, mew=1.5, lw=2, label=AT[col], zorder=3)
@@ -316,7 +318,7 @@ def sel(block, variant, mdl, kind):
 rows = []
 for kind, col in (("decode", "decode_tps"), ("prefill", "prefill_tps")):
     for ba, a, bb, b, ru, en in SETTINGS:
-        for mdl in (M27, M9):
+        for mdl in PAPER:
             x, y = sel(ba, a, mdl, kind)[col].dropna(), sel(bb, b, mdl, kind)[col].dropna()
             if len(x) >= 2 and len(y) >= 2:
                 d, lo, hi = bootstrap_diff(y, x)
@@ -366,7 +368,7 @@ cb = SPEED[SPEED.block.eq("ctx_boundary_cli")].copy()
 cb["ctx_k"] = cb.variant.astype(str).str.extract(r"ctx(\\d+)k")[0].astype(float)
 fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), sharex=True)
 rows = []
-for ax, mdl in zip(axes, (M27, M9)):
+for ax, mdl in zip(axes, PAPER):
     s = cb[cb.model.eq(mdl)]
     ks = sorted(s.ctx_k.dropna().unique())
     for y, k in enumerate(ks):
@@ -398,7 +400,7 @@ cell("energy", """
 pw = SPEED[SPEED.block.eq("power")].copy()
 per = np.where(pw.kind.eq("prefill"), pw.prompt_tokens, np.where(pw.kind.eq("decode"), pw.completion_tokens, np.nan))
 pw["chip_j"], pw["sys_j"] = pw.chip_w * pw.wall_s / per, pw.sys_w * pw.wall_s / per
-pw["mtpcfg"] = np.where(pw.model.eq(M9), "9B", np.where(pw.mtp.eq("on"), "27B · MTP", "27B · без MTP"))
+pw["mtpcfg"] = S.cfg_of(pw.model, pw.mtp.eq("on"))
 KN = {"decode": L("генерация", "decode"), "prefill": L("чтение промпта", "prefill"), "idle_loaded": L("простой, модель загружена", "idle, model loaded")}
 t = pw.groupby(["mtpcfg", "kind"]).agg(n=("ts", "size"), chip_w=("chip_w", "mean"), gpu_w=("gpu_w", "mean"), sys_w=("sys_w", "mean"),
                                        chip_j=("chip_j", "mean"), sys_j=("sys_j", "mean"), tmax=("gpu_temp_max_c", "max"))
@@ -467,7 +469,7 @@ cell("thinking", """
 items = S.bound_items(K["items"], None)                     # large cap where re-run; unresolved = error
 rows = []
 for blk in ("gsm8k", "mmlu_pro"):
-    for mdl in (M27, M9):
+    for mdl in PAPER:
         on = items[(items.model == mdl) & (items.set == f"{blk} · thinking on")]
         off = items[(items.model == mdl) & (items.set == f"{blk} · thinking off") & items.q.isin(on.q)]
         p = pd.merge(off[["q", "ok_b", "wall_big"]], on[["q", "ok_b", "wall_big"]], on="q", suffixes=("_off", "_on"))
@@ -483,7 +485,7 @@ table(pd.DataFrame(rows).set_index([L("набор", "set"), L("модель", "m
 cell("language", """
 items = S.bound_items(K["items"], None)
 rows = []
-for mdl in (M27, M9):
+for mdl in PAPER:
     g = items[(items.model == mdl) & items.set.isin(["mgsm · en", "mgsm · ru"])]
     p = g.pivot_table(index="q", columns="lang", values="ok_b", aggfunc="first").dropna()
     a, b, pv = S.mcnemar(p.en, p.ru)
@@ -506,7 +508,7 @@ table(pd.DataFrame(rows).set_index([L("модель", "model"), L("тест", "t
 cell("tools", """
 TQ = ALL[ALL.power_condition.eq("ac_highpower")]
 rows = []
-for mdl in (M27, M9):
+for mdl in PAPER:
     s = TQ[TQ.model.eq(mdl)]
     for name, x in ((L("один вызов инструмента (имя, JSON, аргументы)", "single tool call (name, JSON, arguments)"), s[s.block.eq("tools")].ok),
                     (L("второй ход: использовать результат / исправить ошибку", "second turn: use the result / recover from an error"), s[s.block.eq("tools_multiturn")].auto_ok),
@@ -613,10 +615,10 @@ ref = pd.read_csv(HERE / "data" / "reference_scores.csv")
 key = {"mmlu_pro · thinking on": "MMLU-Pro"}
 rows = []
 for st, bench in key.items():
-    for mdl in (M27, M9):
-        r = ref[ref.model.str.contains("27B" if mdl == M27 else "9B") & ref.benchmark.eq(bench)]
+    for mdl in PAPER:
+        r = ref[ref.model.str.contains(S.NAME[mdl]) & ref.benchmark.eq(bench)]
         cap = K["cap"]
-        c = cap.loc[("27B" if mdl == M27 else "9B", st)] if ("27B" if mdl == M27 else "9B", st) in cap.index else None
+        c = cap.loc[(S.NAME[mdl], st)] if (S.NAME[mdl], st) in cap.index else None
         if c is not None:
             lo, hi = wilson(int(round(c["нижняя граница"] * c["n"])), int(c["n"]))
             rows.append({L("модель", "model"): MN[mdl], L("набор", "set"): L("MMLU-Pro с рассуждениями", "MMLU-Pro with thinking"),

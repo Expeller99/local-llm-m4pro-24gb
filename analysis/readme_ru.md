@@ -3,7 +3,8 @@
 Исследование скорости, ограничений и качества Qwen3.8-27B и Qwen3.5-9B в LM Studio (llama.cpp, Metal).
 
 [English](README.md) · **Полный текст исследования:** [`analysis_ru.ipynb`](analysis_ru.ipynb) (русский),
-[`analysis_en.ipynb`](analysis_en.ipynb) (English) · **Обзор литературы:** [`literature/review_ru.md`](literature/review_ru.md)
+[`analysis_en.ipynb`](analysis_en.ipynb) (English) · **Обзор литературы:** [`literature/review_ru.md`](literature/review_ru.md) ·
+**Сводная таблица моделей:** [`analysis_models_ru.ipynb`](analysis_models_ru.ipynb)
 
 ## Аннотация
 
@@ -147,14 +148,16 @@
 | Путь | Содержимое |
 |---|---|
 | `analysis_ru.ipynb`, `analysis_en.ipynb` | статья: текст, таблицы, рисунки, все расчёты |
+| `analysis_models_ru.ipynb`, `analysis_models_en.ipynb` | сводная таблица всех моделей с данными: скорость, точность, места с доверительными интервалами |
 | `literature/` | обзор литературы (63 публикации) на русском и английском |
 | `bench/` | скрипты замеров; `bench/models.toml` — список моделей, `bench/suite.py` — набор тестов для одной модели, `bench/run_all.sh --paper` — повтор этой работы |
-| `analysis/` | статистика, тексты статьи и сборка блокнотов |
+| `analysis/` | статистика, тексты статьи и сборка блокнотов; `analysis/models.py` берёт список моделей из реестра |
 | `data/` | подвыборки бенчмарков (seed 42) и официальные результаты моделей |
 | `results/` | сырые данные: одна строка JSON — один запрос к модели |
 
 Повторить: `bench/run_all.sh --paper` (нужны LM Studio и обе модели). Добавить новую модель: запись в
-`bench/models.toml`, затем `bench/suite.py <ключ модели>`. Пересобрать статью из готовых данных:
+`bench/models.toml`, затем `bench/suite.py <ключ модели>`; после этого модель появляется в сводной таблице
+(`analysis/build_paper.py --target models --execute`). Пересобрать статью из готовых данных:
 
 ```bash
 uv run --with pandas --with matplotlib --with scipy --with statsmodels --with ipython --with jupyter python analysis/build_paper.py --execute
