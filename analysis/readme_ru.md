@@ -191,7 +191,7 @@ uv run --with pandas --with matplotlib --with scipy --with statsmodels --with ip
 ## Цитирование
 
 Устамчук А. Что помещается в 24 ГБ: скорость, пределы и точность локальных языковых моделей на Apple M4 Pro. 2026.
-<https://github.com/Expeller99/local-llm-m4pro-24gb>
+<https://github.com/Expeller99/what-fits-in-24gb>
 
 ## Лицензия
 

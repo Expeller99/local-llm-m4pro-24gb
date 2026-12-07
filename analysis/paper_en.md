@@ -2,7 +2,7 @@
 
 **Multi-token prediction, prompt caching and a paired statistical evaluation of Qwen3.8-27B and Qwen3.5-9B in LM Studio (llama.cpp, Metal)**
 
-Andrey Ustamchuk · December 2026 · data, code and notebook: <https://github.com/Expeller99/local-llm-m4pro-24gb>
+Andrey Ustamchuk · December 2026 · data, code and notebook: <https://github.com/Expeller99/what-fits-in-24gb>
 
 ## Scientific contribution: what the study adds to published results
 
@@ -1172,8 +1172,9 @@ normalised to text characters.
 (harness) on the same computer and solve multi-step tasks with tools, a long changing context and repeated turns. The
 measures are the share of solved tasks, time and energy per solved task, stability across repeats and typical failures.
 The stage is motivated by two observations. Differences between models show most clearly in multi-turn tool tasks
-(Patil et al., 2025 [E9]; Yao et al., 2025 [E10]); in this study the second turn of tool use is the one place where the
-9B falls clearly behind ({{mt9}} against {{mt27}}). In addition, in an agent setting most of the time goes into reading
+(Patil et al., 2025 [E9]; Yao et al., 2025 [E10]); in this study the first turn of tool use did not separate
+the models, while in the second the 9B failed more often ({{mt9}} against {{mt27}}), although with this number of tasks
+the difference is not statistically confirmed ({{q_mt_p}}) and needs a larger sample. In addition, in an agent setting most of the time goes into reading
 a long prompt ({{tt14k27}} s for the 27B on the first turn), while the prompt cache cuts later turns to a fraction of a
 second; a one-shot benchmark does not capture this dynamic.
 

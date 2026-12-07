@@ -6,7 +6,7 @@ authors:
   - family-names: Ustamchuk
     given-names: Andrey
     alias: Expeller99
-repository-code: "https://github.com/Expeller99/local-llm-m4pro-24gb"
+repository-code: "https://github.com/Expeller99/what-fits-in-24gb"
 license: MIT
 date-released: 2026-12-06
 keywords: [local LLM, Apple Silicon, LM Studio, llama.cpp, benchmark, Qwen, memory bandwidth, multi-token prediction, speculative decoding, prompt caching, quantization, energy]

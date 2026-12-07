@@ -192,7 +192,7 @@ uv run --with pandas --with matplotlib --with scipy --with statsmodels --with ip
 ## Citation
 
 Ustamchuk A. What Fits in 24 GB: Speed, Limits and Accuracy of Local Language Models on Apple M4 Pro. 2026.
-<https://github.com/Expeller99/local-llm-m4pro-24gb>
+<https://github.com/Expeller99/what-fits-in-24gb>
 
 ## License
 
